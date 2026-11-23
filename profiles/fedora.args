@@ -1,0 +1,29 @@
+# Fedora bootstrap profile (argument file).
+#
+# A profile is an argument file: it is tokenised and spliced into the
+# command line exactly as if its words had been typed after --profile.
+# There is nothing profile-specific in it, so anything the command line
+# accepts may appear here.  It is consumed by:
+#
+#     rpmbootstrap --profile profiles/fedora.args [more options] ROOTFS
+#
+# Lines beginning with '#' are comments.  A later command-line option
+# overrides nothing (options accumulate), so put explicit extras on the
+# command line and keep this file to the distribution defaults.
+#
+# The URLs below pin Fedora 44 for x86_64.  Adjust the release number and
+# architecture (and/or pass --arch) when targeting something else.
+#
+# The --early-repo URLs are Stage-0 only.  Stage 3 uses the repository
+# configuration shipped by fedora-repos, which is pulled in by
+# --early-include.
+
+--early-repo https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os
+--early-repo https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64
+# ca-certificates provides the target's TLS trust store; Stage 3's dnf uses
+# it to verify HTTPS repositories (and the finished root needs it anyway).
+--early-include fedora-gpg-keys,fedora-repos,fedora-release,ca-certificates
+
+# Host-side signature verification of the bootstrap packages.  Uncomment and
+# point at an ASCII-armored Fedora key (the key IDs vary by release).
+#--early-gpg-key /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-44-primary

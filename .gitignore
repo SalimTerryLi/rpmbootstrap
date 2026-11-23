@@ -1,0 +1,11 @@
+# Build output
+/build/
+/build-*/
+*.o
+
+# Logs
+*.log
+
+# Editor/OS noise
+.DS_Store
+*.swp

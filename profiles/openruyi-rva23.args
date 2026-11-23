@@ -1,0 +1,25 @@
+# openRuyi Creek RVA23 (RISC-V riscv64) bootstrap profile (argument file).
+#
+# A profile is an argument file: it is tokenised and spliced into the
+# command line exactly as if its words had been typed after --profile.
+# Consumed by:
+#
+#     rpmbootstrap --profile profiles/openruyi-rva23.args ROOTFS
+#
+# The repository root serves both riscv64 and noarch packages.  The target
+# architecture must be riscv64; on a non-RISC-V host the target binaries are
+# executed through binfmt_misc/qemu-user.
+#
+# The mirror does not publish a standalone key at the repository root.
+# openruyi-repos carries RPM-GPG-KEY-openruyi and RPM-GPG-KEY-openruyi-obs
+# under /usr/share/pki/rpm-gpg; rpmbootstrap imports them into the target
+# keyring before Stage 2.  Host-side GPG verification is therefore not
+# enabled by this profile: package checksums are still verified on the host,
+# and the target verifies signatures with its own imported keys.  If you have
+# an extracted RPM-GPG-KEY-openruyi file, add:
+#
+#     --early-gpg-key /path/to/RPM-GPG-KEY-openruyi
+
+--arch riscv64
+--early-repo https://boat.openruyi.cn/stable/rva23/
+--early-include openruyi-release,openruyi-repos,ca-certificates
