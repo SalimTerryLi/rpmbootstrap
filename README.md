@@ -262,8 +262,13 @@ cmake --build build -j%{?_smp_mflags}
 The directory only needs to be prepared before the CMake build step; CMake
 configuration itself does not fetch anything. When `RPMB_DEPS_SRC_DIR` is
 specified, all four archives must already exist there and **no remote fallback
-is attempted**. Without `RPMB_DEPS_SRC_DIR`, the archives are downloaded into
-the build tree.
+is attempted**. Without `RPMB_DEPS_SRC_DIR`, a complete `deps-src` directory
+next to the source tree or next to the build tree is used automatically when
+present. Otherwise the archives are downloaded into `<build>/src` and kept
+there, so later builds run offline. `make build DEPS_SRC=<dir>` (or exporting
+`RPMB_DEPS_SRC_DIR`) passes the directory through; cached archives may use
+either the canonical names above or the names derived from the download URL
+(for example `0.7.32.tar.gz`).
 
 Build dependencies (Debian names):
 

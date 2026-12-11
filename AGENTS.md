@@ -322,7 +322,8 @@ Compile-time options:
 ```
 
 `RPMB_DEPS_SRC_DIR` is an all-or-nothing offline source directory. When set,
-these archives must exist and remote fallback is disabled:
+the archives below (or the URL-derived names accepted by
+`cmake/ExternalDeps.cmake`) must exist and remote fallback is disabled:
 
 ```text
 libsolv-0.7.32.tar.gz
@@ -330,6 +331,14 @@ rpm-6.0.2.tar.gz
 libpgpr-1.3.tar.gz
 librepo-1.21.2.tar.gz
 ```
+
+Without `RPMB_DEPS_SRC_DIR`, a complete `deps-src` directory next to the
+source or build tree is used automatically when present. Otherwise the
+archives are downloaded into `<build>/src`; that directory is also the
+download cache, so a rebuild does not fetch them again. Cached archives may
+be named canonically (as above) or as ExternalProject derives them from the
+remote URL (for example `0.7.32.tar.gz`). The `Makefile` forwards
+`DEPS_SRC=<dir>` and an exported `RPMB_DEPS_SRC_DIR` to CMake.
 
 Build dependencies (Debian names): `cmake g++ pkg-config`, glib/gio, libxml2,
 libcurl, gpgme, Lua, popt, OpenSSL, zlib, bzip2, xz and zstd development
