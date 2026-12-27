@@ -34,24 +34,34 @@ configurations.
 ## Stages
 
 1. **Stage 0** (host): fetch repository metadata, resolve a bootstrap runtime,
-   download and verify the RPMs. `--early-repo` and `--early-gpg-key` are used
-   **only** here. With `--with-recommends` (unless `--bootstrap-only`), the
+   download and verify the RPMs. `--early-repo` is used **only** here;
+   `--gpg-key` is used here for host verification and later for target Stage 2
+   verification. With `--with-recommends` (unless `--bootstrap-only`), the
    weak-dependency closure is also resolved, downloaded and verified here.
 2. **Stage 1** (host): extract the bootstrap payloads into the target root and
    stage the verified RPM files inside it — the bootstrap set, plus the
    weak-dependency set when `--with-recommends` is enabled (staging is skipped by
    `--bootstrap-only`).
-3. **Stage 2** (target): the target's own `dnf` installs *exactly* all staged
+3. **Stage 2** (target): the target's own `rpm` imports the supplied
+   `--gpg-key` files; the target's own `dnf` then installs *exactly* all staged
    RPM files in one transaction with all repositories disabled — offline, so the
    resolved versions are pinned and no release value is needed, and the install
    is recorded in the dnf history (with a fall back to `rpm` if the target has
    no dnf). This single transaction covers the bootstrap set and, when
-   requested, its weak-dependency closure.
+   requested, its weak-dependency closure. If no `--gpg-key` was supplied,
+   Stage 2 skips GPG signature verification.
 4. **Stage 3** (target, optional): the target's own `dnf` installs the extra
    `--include` packages from its repository configuration over verified TLS
    (using the target's own CA bundle). The release package is now registered, so
    dnf determines `releasever` itself. Weak dependencies of `--include` packages
    follow `--with-recommends`: enabled with it, disabled without it.
+
+After Stage 2, package-signing keys referenced by enabled target repository
+configurations are imported into the target rpmdb (local `file://` keys
+directly, remote URLs fetched and imported via a temporary file). This happens
+even when `--include` is empty, so the target is ready for later package
+operations without importing unused keys from key packages. Repository metadata
+keys for `repo_gpgcheck` remain managed separately by target `dnf`.
 
 **Stages 0+1+2 together are the bootstrap.** They run entirely against the
 repositories passed with `--early-repo` (the explicitly provided bootstrap
@@ -84,16 +94,17 @@ the repositories are skipped. Everything else is pulled by `Requires`.
 ```console
 $ build/rpmbootstrap \
       --early-repo https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os \
-      --early-gpg-key /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-44-primary \
+      --gpg-key /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-44-primary \
       --early-include fedora-gpg-keys,fedora-repos,fedora-release,ca-certificates \
       /var/lib/rootfs/rootfs
 ```
 
 - **`--early-repo URL`** — repository base URL (repeatable). Used for **Stage 0
   only**.
-- **`--early-gpg-key URL|PATH`** — trusted signing key (repeatable). Used for
-  **Stage 0 host verification only**. If none is supplied, host-side GPG
-  checking is implicitly disabled.
+- **`--gpg-key URL|PATH`** — trusted signing key for bootstrap packages
+  (repeatable). Used for Stage 0 host verification and imported into the target
+  rpmdb for Stage 2 verification; the temporary in-target key file is removed.
+  If none is supplied, both Stage 0 and Stage 2 skip GPG signature verification.
 - **`--early-include X`** — add `X` to the *bootstrap* set (Stage 0/1), so it
   is extracted with `rpm` and the package manager and installed locally in
   Stage 2. Entries are exact package names (comma separated), e.g.
@@ -117,9 +128,9 @@ $ build/rpmbootstrap \
   repository configuration when `--early-include` is not enough). If `DEST`
   ends in `/`, the source basename is kept.
 
-`--early-repo` and `--early-gpg-key` are deliberately **not** turned into target
-configuration: Stage 3 uses whatever repository configuration the target has,
-which comes from packages installed via `--early-include` or from `--file`.
+`--early-repo` is deliberately **not** turned into target configuration:
+Stage 3 uses whatever repository configuration the target has, which comes from
+packages installed via `--early-include` or from `--file`.
 
 Stage 2 installs all staged RPM files with the target's own `dnf` (all
 repositories disabled), so there is no repository access, no release-value
@@ -149,17 +160,19 @@ system is built afterwards with the target's own tooling.
 ## No host files in the target
 
 Nothing from the host is copied into the target except explicit `--file`
-entries and the verified RPM files of the bootstrap and weak-dependency sets
+entries, the verified RPM files of the bootstrap and weak-dependency sets
 (which are staged inside the target, installed by its own package manager, and
-then removed). No CA bundle is injected from the host: the target's own
-`ca-certificates` package (added with `--early-include`) provides its TLS trust
-store, and Stage 3's dnf verifies HTTPS normally. Package integrity is
-additionally enforced by GPG: when host keys are supplied, the host verifies
-every bootstrap and weak-dependency RPM in Stage 0; the target imports its
-distribution keys (from an early-included `*-gpg-keys` or `*-repos` package)
-and verifies the staged files again on the local install. Package checksums
-are always verified on the host. The only other temporary host input is
-`resolv.conf`, which is removed afterwards.
+then removed), and temporary key files for `--gpg-key` (imported by target
+`rpm` and removed immediately). No CA bundle is injected from the host: the
+target's own `ca-certificates` package (added with `--early-include`) provides
+its TLS trust store, and Stage 3's dnf verifies HTTPS normally. Package
+integrity is additionally enforced by GPG: when `--gpg-key` keys are supplied,
+the host verifies every bootstrap and weak-dependency RPM in Stage 0, and the
+target imports the same keys and verifies the staged files again on the local
+install. After Stage 2, package-signing keys referenced by enabled target repo
+configurations are imported for later operations. Package checksums are always
+verified on the host. The only other temporary host input is `resolv.conf`,
+which is removed afterwards.
 
 ## Profiles
 
@@ -183,7 +196,8 @@ backslash escapes and `#` comments are supported, and profiles may nest. See
 
 ```
 --profile FILE
---early-repo URL (repeatable) / --early-gpg-key URL|PATH (repeatable)   Stage 0
+--early-repo URL (repeatable)                                    Stage 0
+--gpg-key URL|PATH (repeatable)                                  bootstrap key
 --arch ARCH / --early-include X / --include PKG / --exclude PKG
 --with-recommends
 --file SRC:DEST

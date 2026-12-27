@@ -251,7 +251,7 @@ struct boot_opts {
 	struct strvec early_include; /* --early-include */
 	struct strvec include;       /* --include */
 	struct strvec exclude;       /* --exclude */
-	struct strvec gpg_keys;      /* --early-gpg-key */
+	struct strvec gpg_keys;      /* --gpg-key */
 	struct strvec files;         /* --file SRC:DEST */
 	int bootstrap_only;
 	int with_recommends;

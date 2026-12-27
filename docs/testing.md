@@ -54,7 +54,7 @@ Stage 1 extraction only (`--bootstrap-only`); the result is intentionally not a
 runnable root:
 
 ```console
-$ build/rpmbootstrap --early-repo "$REPO" --early-gpg-key "$KEY" \
+$ build/rpmbootstrap --early-repo "$REPO" --gpg-key "$KEY" \
       --early-include fedora-gpg-keys,fedora-repos,fedora-release,ca-certificates \
       --bootstrap-only /var/tmp/rootfs
 

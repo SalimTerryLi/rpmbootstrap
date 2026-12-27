@@ -11,12 +11,13 @@
 # configuration shipped by openEuler-repos (repo.openeuler.org).
 #
 # The RPM-GPG-KEY-openEuler file is ASCII-armored and is used to verify the
-# bootstrap packages on the host.  The target imports its own copy of the
-# openEuler keys from openEuler-gpg-keys.
+# bootstrap packages on the host and, after import into the target rpmdb, in
+# Stage 2.  Repository package-signing keys from enabled repo configs are
+# imported after Stage 2.
 
 --early-repo https://mirror.iscas.ac.cn/openeuler/openEuler-24.03-LTS-SP4/everything/x86_64/
 --early-repo https://mirror.iscas.ac.cn/openeuler/openEuler-24.03-LTS-SP4/update/x86_64/
---early-gpg-key https://mirror.iscas.ac.cn/openeuler/openEuler-24.03-LTS-SP4/everything/x86_64/RPM-GPG-KEY-openEuler
+--gpg-key https://mirror.iscas.ac.cn/openeuler/openEuler-24.03-LTS-SP4/everything/x86_64/RPM-GPG-KEY-openEuler
 --early-include openEuler-gpg-keys,openEuler-repos,openEuler-release,ca-certificates
 
 # ca-certificates provides the target's TLS trust store, used by Stage 3's dnf

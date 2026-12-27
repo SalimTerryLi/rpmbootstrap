@@ -24,6 +24,6 @@
 # it to verify HTTPS repositories (and the finished root needs it anyway).
 --early-include fedora-gpg-keys,fedora-repos,fedora-release,ca-certificates
 
-# Host-side signature verification of the bootstrap packages.  Uncomment and
-# point at an ASCII-armored Fedora key (the key IDs vary by release).
-#--early-gpg-key /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-44-primary
+# Host and target Stage 2 signature verification of the bootstrap packages.
+# Uncomment and point at an ASCII-armored Fedora key (key IDs vary by release).
+#--gpg-key /etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-44-primary

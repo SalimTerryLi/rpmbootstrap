@@ -8,9 +8,10 @@
 # Usage:
 #   sudo scripts/integration-fedora.sh [RELEASE] [ROOTFS]
 #
-# Set RPMBOOTSTRAP_GPG_KEY to an ASCII-armored signing key file to also enable
-# host-side GPG verification; otherwise host-side verification is skipped and
-# trust comes from the target's own rpm (via the early-included *-gpg-keys).
+# Set RPMBOOTSTRAP_GPG_KEY to an ASCII-armored signing key file to enable host
+# and target Stage 2 GPG verification with that same key; otherwise signature
+# verification is skipped for the bootstrap install while repository package
+# keys are still imported after Stage 2.
 
 set -eu
 
@@ -44,7 +45,7 @@ if [ -n "${RPMBOOTSTRAP_GPG_KEY:-}" ]; then
 		--early-repo "$BASE/releases/$RELEASE/Everything/$ARCH/os" \
 		--early-repo "$BASE/updates/$RELEASE/Everything/$ARCH" \
 		--arch "$ARCH" \
-		--early-gpg-key "$RPMBOOTSTRAP_GPG_KEY" \
+		--gpg-key "$RPMBOOTSTRAP_GPG_KEY" \
 		--early-include fedora-gpg-keys,fedora-repos,fedora-release,ca-certificates \
 		"$ROOTFS"
 else

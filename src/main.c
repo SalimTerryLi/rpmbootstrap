@@ -9,7 +9,7 @@
 
 enum {
 	OPT_EARLY_REPO = 1000,
-	OPT_EARLY_GPG_KEY,
+	OPT_GPG_KEY,
 	OPT_ARCH,
 	OPT_EARLY_INCLUDE,
 	OPT_FILE,
@@ -32,7 +32,7 @@ static void usage(FILE *f)
 "\n"
 "Usage:\n"
 "  rpmbootstrap --early-repo URL [--early-repo URL ...] \\\n"
-"                   [--early-gpg-key URL|PATH] [options] ROOTFS\n"
+"                   [--gpg-key URL|PATH] [options] ROOTFS\n"
 "\n"
 "The bootstrap runtime (rpm + the package manager + a shell) is discovered\n"
 "from the repositories by file capability; no package names are required.\n"
@@ -44,8 +44,8 @@ static void usage(FILE *f)
 "Options:\n"
 "  --profile FILE             read options from FILE (argument file)\n"
 "  --early-repo URL           initial repository URL (repeatable)\n"
-"  --early-gpg-key URL|PATH   initial trusted signing key (repeatable),\n"
-"                             omit to disable gpg-check\n"
+"  --gpg-key URL|PATH         trusted signing key for bootstrap packages\n"
+"                             (repeatable); omit to disable GPG checking\n"
 "  --arch ARCH                target architecture (default: host)\n"
 "  --early-include X          add X to the bootstrap set (repeatable)\n"
 "  --file X:Y                 copy host file X into the target at Y (repeatable)\n"
@@ -247,7 +247,7 @@ int main(int argc, char **argv)
 
 	static struct option longopts[] = {
 		{ "early-repo", required_argument, 0, OPT_EARLY_REPO },
-		{ "early-gpg-key", required_argument, 0, OPT_EARLY_GPG_KEY },
+		{ "gpg-key", required_argument, 0, OPT_GPG_KEY },
 		{ "arch", required_argument, 0, OPT_ARCH },
 		{ "early-include", required_argument, 0, OPT_EARLY_INCLUDE },
 		{ "file", required_argument, 0, OPT_FILE },
@@ -270,7 +270,7 @@ int main(int argc, char **argv)
 	while ((c = getopt_long(pargc, pargv, "", longopts, NULL)) != -1) {
 		switch (c) {
 		case OPT_EARLY_REPO: sv_push(&o.repos, optarg); break;
-		case OPT_EARLY_GPG_KEY: sv_push(&o.gpg_keys, optarg); break;
+		case OPT_GPG_KEY: sv_push(&o.gpg_keys, optarg); break;
 		case OPT_ARCH: o.arch = optarg; break;
 		case OPT_EARLY_INCLUDE: split_push(&o.early_include, optarg); break;
 		case OPT_FILE: sv_push(&o.files, optarg); break;

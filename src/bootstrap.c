@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include <rb/rb.h>
 
+#include <ctype.h>
 #include <dirent.h>
 #include <stdlib.h>
 #include <string.h>
@@ -190,42 +191,381 @@ static char *prepare_resolv(const char *root)
 	return xstrdup("/etc/resolv.conf");
 }
 
-static int import_target_keys(const struct ns_config *cfg, const char *root)
+#include <librepo/repoconf.h>
+
+static char *target_dnf(const char *root);
+
+struct target_repo_vars {
+	char *arch;
+	char *basearch;
+	char *releasever;
+	char *releasever_major;
+	char *releasever_minor;
+};
+
+static void target_repo_vars_free(struct target_repo_vars *v)
 {
-	/*
-	 * Different distributions install their keys in different places.  Fedora
-	 * and openEuler use /etc/pki/rpm-gpg; openRuyi uses
-	 * /usr/share/pki/rpm-gpg.  Import RPM-GPG-KEY-* files from both.
-	 */
-	static const char *const keydirs[] = {
-		"etc/pki/rpm-gpg",
-		"usr/share/pki/rpm-gpg",
+	free(v->arch);
+	free(v->basearch);
+	free(v->releasever);
+	free(v->releasever_major);
+	free(v->releasever_minor);
+	memset(v, 0, sizeof *v);
+}
+
+static void replace_string(char **slot, const char *value)
+{
+	free(*slot);
+	*slot = value ? xstrdup(value) : NULL;
+}
+
+static char *read_os_release_version(const char *root)
+{
+	char *p = path_join(root, "etc/os-release");
+	size_t len = 0;
+	char *data = read_file(p, &len);
+	free(p);
+	if (!data)
+		return NULL;
+	char *result = NULL;
+	char *save = NULL;
+	for (char *line = strtok_r(data, "\n", &save); line;
+	     line = strtok_r(NULL, "\n", &save)) {
+		if (strncmp(line, "VERSION_ID=", 11) != 0)
+			continue;
+		char *v = line + 11;
+		size_t l = strlen(v);
+		while (l && (v[l - 1] == '\r' || v[l - 1] == ' ' || v[l - 1] == '\t'))
+			v[--l] = 0;
+		if (*v == '"' || *v == '\'') {
+			char quote = *v++;
+			char *end = strrchr(v, quote);
+			if (end)
+				*end = 0;
+		}
+		if (*v)
+			result = xstrdup(v);
+		break;
+	}
+	free(data);
+	return result;
+}
+
+static void target_repo_vars_resolve(const struct ns_config *cfg,
+				     const char *root, const char *arch,
+				     struct target_repo_vars *v, char **err)
+{
+	memset(v, 0, sizeof *v);
+	v->arch = xstrdup(arch);
+	v->basearch = xstrdup(arch_basearch(arch));
+
+	char *dnf_arch = NULL;
+	char *dnf_basearch = NULL;
+	char *dnf = target_dnf(root);
+	if (dnf) {
+		char *argv[] = { dnf, "--dump-variables", NULL };
+		char *out = NULL;
+		size_t outlen = 0;
+		if (ns_output(cfg, argv, &out, &outlen, err) == 0 && out) {
+			char *copy = xstrdup(out);
+			char *save = NULL;
+			for (char *line = strtok_r(copy, "\n", &save); line;
+			     line = strtok_r(NULL, "\n", &save)) {
+				char *eq = strstr(line, " = ");
+				if (!eq)
+					continue;
+				*eq = 0;
+				char *key = line;
+				char *val = eq + 3;
+				while (*key == ' ' || *key == '\t')
+					key++;
+				while (*val == ' ' || *val == '\t')
+					val++;
+				if (strcmp(key, "arch") == 0 && !dnf_arch && *val)
+					dnf_arch = xstrdup(val);
+				else if (strcmp(key, "basearch") == 0 && !dnf_basearch && *val)
+					dnf_basearch = xstrdup(val);
+				else if (strcmp(key, "releasever") == 0 && !v->releasever && *val)
+					v->releasever = xstrdup(val);
+				else if (strcmp(key, "releasever_major") == 0 &&
+					 !v->releasever_major && *val)
+					v->releasever_major = xstrdup(val);
+				else if (strcmp(key, "releasever_minor") == 0 &&
+					 !v->releasever_minor && *val)
+					v->releasever_minor = xstrdup(val);
+			}
+			free(copy);
+		}
+		free(out);
+		free(dnf);
+	} else {
+		if (err && *err) {
+			free(*err);
+			*err = NULL;
+		}
+	}
+	if (dnf_arch && strcmp(dnf_arch, arch) == 0 && dnf_basearch &&
+	    *dnf_basearch) {
+		replace_string(&v->basearch, dnf_basearch);
+	}
+	free(dnf_arch);
+	free(dnf_basearch);
+	if (!v->releasever) {
+		char *rel = read_os_release_version(root);
+		if (rel)
+			v->releasever = rel;
+	}
+	if (!v->releasever_major && v->releasever) {
+		const char *dot = strchr(v->releasever, '.');
+		v->releasever_major = dot
+			? xstrndup(v->releasever, (size_t)(dot - v->releasever))
+			: xstrdup(v->releasever);
+	}
+	if (!v->releasever_minor) {
+		const char *dot = v->releasever ? strchr(v->releasever, '.') : NULL;
+		v->releasever_minor = xstrdup(dot ? dot + 1 : "");
+	}
+}
+
+static const char *repo_var_lookup(const struct target_repo_vars *v,
+				   const char *name, size_t len)
+{
+	const char *val = NULL;
+	if (len == 4 && strncmp(name, "arch", len) == 0)
+		val = v->arch;
+	else if (len == 8 && strncmp(name, "basearch", len) == 0)
+		val = v->basearch;
+	else if (len == 10 && strncmp(name, "releasever", len) == 0)
+		val = v->releasever;
+	else if (len == 16 && strncmp(name, "releasever_major", len) == 0)
+		val = v->releasever_major;
+	else if (len == 16 && strncmp(name, "releasever_minor", len) == 0)
+		val = v->releasever_minor;
+	return val;
+}
+
+static void append_buf(char **buf, size_t *cap, size_t *len,
+		       const char *s, size_t n)
+{
+	while (*len + n + 1 > *cap) {
+		*cap = *cap ? *cap * 2 : 64;
+		*buf = xrealloc(*buf, *cap);
+	}
+	memcpy(*buf + *len, s, n);
+	*len += n;
+	(*buf)[*len] = 0;
+}
+
+static char *expand_repo_vars(const char *s, const struct target_repo_vars *v)
+{
+	char *out = NULL;
+	size_t cap = 0, len = 0;
+	append_buf(&out, &cap, &len, "", 0);
+	for (const char *p = s; *p;) {
+		if (*p == '$') {
+			const char *name = NULL, *after = NULL;
+			size_t nlen = 0;
+			if (p[1] == '{') {
+				const char *end = strchr(p + 2, '}');
+				if (end) {
+					name = p + 2;
+					nlen = (size_t)(end - name);
+					after = end + 1;
+				}
+			} else if (p[1] && (isalnum((unsigned char)p[1]) || p[1] == '_')) {
+				const char *q = p + 1;
+				while (*q && (isalnum((unsigned char)*q) || *q == '_'))
+					q++;
+				name = p + 1;
+				nlen = (size_t)(q - name);
+				after = q;
+			}
+			if (name) {
+				const char *val = repo_var_lookup(v, name, nlen);
+				if (val) {
+					append_buf(&out, &cap, &len, val, strlen(val));
+					p = after;
+					continue;
+				}
+			}
+		}
+		append_buf(&out, &cap, &len, p, 1);
+		p++;
+	}
+	return out;
+}
+
+static int import_key_target_path(const struct ns_config *cfg,
+				  const char *target_path, char **detail)
+{
+	char *argv[] = { "/usr/bin/rpm", "--import", (char *)target_path, NULL };
+	char *out = NULL;
+	size_t outlen = 0;
+	int rc = ns_output(cfg, argv, &out, &outlen, NULL);
+	if (detail && rc != 0 && out && *out) {
+		char *nl = strchr(out, '\n');
+		if (nl)
+			*nl = 0;
+		*detail = xstrdup(out);
+	}
+	free(out);
+	return rc;
+}
+
+static int import_key_target_temp(const struct ns_config *cfg, const char *root,
+				  const char *host_src, size_t *seq,
+				  char **detail)
+{
+	char *rel = xasprintf("var/lib/rpmbootstrap/.tmp-key-%zu", (*seq)++);
+	char *dst = path_join(root, rel);
+	char *dir = path_join(root, "var/lib/rpmbootstrap");
+	mkdir_p(dir, 0700);
+	free(dir);
+
+	int rc = -1;
+	if (copy_file(host_src, dst) != 0) {
+		rb_error(detail, "cannot copy key into target");
+	} else {
+		chmod(dst, 0600);
+		char *tpath = xasprintf("/%s", rel);
+		rc = import_key_target_path(cfg, tpath, detail);
+		free(tpath);
+	}
+	unlink(dst);
+	free(dst);
+	free(rel);
+	return rc;
+}
+
+static int import_target_repo_keys(const struct ns_config *cfg, const char *root,
+				   const struct dl_opts *dl, const char *arch,
+				   size_t *seq)
+{
+	struct target_repo_vars vars;
+	char *verr = NULL;
+	target_repo_vars_resolve(cfg, root, arch, &vars, &verr);
+	if (verr) {
+		LOGD("bootstrap: target variables: %s", verr);
+		free(verr);
+	}
+
+	LrYumRepoConfs *confs = lr_yum_repoconfs_init();
+	static const char *const repodirs[] = {
+		"etc/yum.repos.d",
+		"etc/dnf/repos.d",
+		"etc/yum/repos.d",
 		NULL
 	};
-	struct strvec all;
-	sv_init(&all);
-	for (size_t i = 0; keydirs[i]; i++) {
-		char *gp = path_join(root, keydirs[i]);
-		DIR *d = opendir(gp);
-		free(gp);
-		if (!d)
-			continue;
-		struct dirent *e;
-		while ((e = readdir(d))) {
-			if (strncmp(e->d_name, "RPM-GPG-KEY", 11) == 0)
-				sv_push_owned(&all,
-					xasprintf("/%s/%s", keydirs[i], e->d_name));
+	GError *gerr = NULL;
+	for (size_t i = 0; repodirs[i]; i++) {
+		char *dir = path_join(root, repodirs[i]);
+		if (access(dir, F_OK) == 0 &&
+		    !lr_yum_repoconfs_load_dir(confs, dir, &gerr)) {
+			LOGW("bootstrap: parsing %s: %s", dir,
+			     gerr ? gerr->message : "?");
+			if (gerr) {
+				g_error_free(gerr);
+				gerr = NULL;
+			}
 		}
-		closedir(d);
+		free(dir);
 	}
+
 	int imported = 0;
-	for (size_t i = 0; i < all.n; i++) {
-		char *in = all.v[i];
-		char *argv[] = { "/usr/bin/rpm", "--import", in, NULL };
-		if (ns_run(cfg, argv, NULL) == 0)
-			imported++;
+	struct strvec seen_keys;
+	sv_init(&seen_keys);
+	GSList *list = lr_yum_repoconfs_get_list(confs, &gerr);
+	if (gerr) {
+		g_error_free(gerr);
+		gerr = NULL;
 	}
-	sv_free(&all);
+	for (GSList *it = list; it; it = it->next) {
+		LrYumRepoConf *conf = it->data;
+		char *id = NULL;
+		long enabled = 1;
+		long gpgcheck = 1;
+		char **gpgkeys = NULL;
+
+		if (!lr_yum_repoconf_getinfo(conf, &gerr, LR_YRC_ID, &id) || !id)
+			continue;
+		if (!lr_yum_repoconf_getinfo(conf, &gerr, LR_YRC_ENABLED, &enabled)) {
+			if (gerr) { g_error_free(gerr); gerr = NULL; }
+			enabled = 1;
+		}
+		if (enabled == 0) {
+			g_free(id);
+			continue;
+		}
+		if (!lr_yum_repoconf_getinfo(conf, &gerr, LR_YRC_GPGCHECK, &gpgcheck)) {
+			if (gerr) { g_error_free(gerr); gerr = NULL; }
+			gpgcheck = 1;
+		}
+		if (gpgcheck == 0) {
+			g_free(id);
+			continue;
+		}
+		if (!lr_yum_repoconf_getinfo(conf, &gerr, LR_YRC_GPGKEY, &gpgkeys)) {
+			if (gerr) { g_error_free(gerr); gerr = NULL; }
+			g_free(id);
+			continue;
+		}
+		for (char **kp = gpgkeys; kp && *kp; kp++) {
+			char *url = expand_repo_vars(*kp, &vars);
+			if (sv_contains(&seen_keys, url)) {
+				free(url);
+				continue;
+			}
+			sv_push(&seen_keys, url);
+			char *detail = NULL;
+			if (strncmp(url, "file://", 7) == 0 && url[7] == '/') {
+				const char *target_path = url + 7;
+				if (import_key_target_path(cfg, target_path, &detail) == 0)
+					imported++;
+				else
+					LOGD("bootstrap: repo %s key %s failed: %s",
+					     id, target_path, detail ? detail : "?");
+			} else if (url[0] == '/') {
+				if (import_key_target_path(cfg, url, &detail) == 0)
+					imported++;
+				else
+					LOGD("bootstrap: repo %s key %s failed: %s",
+					     id, url, detail ? detail : "?");
+			} else if (strstr(url, "://")) {
+				char *cache_path = xasprintf("%s/keys/repo-key-%zu",
+							     dl->cache_dir, (*seq)++);
+				char *ferr = NULL;
+				if (fetch_file(url, cache_path, &ferr) != 0) {
+					LOGW("bootstrap: fetching repository signing key %s: %s",
+					     url, ferr ? ferr : "?");
+					if (ferr) {
+						free(ferr);
+						ferr = NULL;
+					}
+				} else if (import_key_target_temp(cfg, root, cache_path,
+								  seq, &detail) == 0) {
+					imported++;
+				} else {
+					LOGD("bootstrap: repo %s key %s failed: %s",
+					     id, url, detail ? detail : "?");
+				}
+				unlink(cache_path);
+				free(cache_path);
+			} else {
+				LOGW("bootstrap: unsupported repository key URL %s in repo %s",
+				     url, id);
+			}
+			free(detail);
+			free(url);
+		}
+		g_strfreev(gpgkeys);
+		g_free(id);
+	}
+	sv_free(&seen_keys);
+	lr_yum_repoconfs_free(confs);
+	target_repo_vars_free(&vars);
+	if (imported > 0)
+		LOGI("bootstrap: imported %d repository signing keys into the target",
+		     imported);
 	return imported;
 }
 
@@ -362,7 +702,7 @@ static int install_staged_rpms(const struct ns_config *cfg, const char *root,
 
 static int run_dnf(const struct boot_opts *o,
 		   const struct strvec *pkgs,
-		   const struct ns_config *cfg, int gpg_disabled, char **err)
+		   const struct ns_config *cfg, char **err)
 {
 	if (pkgs->n == 0)
 		return 0;
@@ -379,10 +719,6 @@ static int run_dnf(const struct boot_opts *o,
 	sv_push(&args, o->with_recommends
 		? "--setopt=install_weak_deps=True"
 		: "--setopt=install_weak_deps=False");
-	if (gpg_disabled) {
-		sv_push(&args, "--nogpgcheck");
-		sv_push(&args, "--setopt=gpgcheck=False");
-	}
 	sv_push(&args, "install");
 	for (size_t i = 0; i < pkgs->n; i++)
 		sv_push(&args, pkgs->v[i]);
@@ -427,6 +763,8 @@ int bootstrap_run(struct boot_opts *o)
 	sv_init(&excludes);
 	struct strvec sysset;
 	sv_init(&sysset);
+	struct strvec key_paths;
+	sv_init(&key_paths);
 	struct manifest man;
 	manifest_init(&man);
 	char *err = NULL;
@@ -450,7 +788,7 @@ int bootstrap_run(struct boot_opts *o)
 		goto out;
 	}
 	int keyidx = 0;
-	/* Explicitly supplied signing keys (--early-gpg-key). */
+	/* Explicitly supplied signing keys (--gpg-key). */
 	for (size_t i = 0; i < o->gpg_keys.n; i++) {
 		char *kp = fetch_key(&dl, o->gpg_keys.v[i], keyidx++, &err);
 		if (!kp) {
@@ -461,8 +799,10 @@ int bootstrap_run(struct boot_opts *o)
 		if (rpm_ctx_add_key(&ctx, kp, &err) != 0) {
 			LOGW("bootstrap: %s", err ? err : "key error");
 			if (err) { free(err); err = NULL; }
+			free(kp);
+			continue;
 		}
-		free(kp);
+		sv_push_owned(&key_paths, kp);
 	}
 	LOGI("bootstrap: host keyring has %d keys", ctx.nkeys);
 
@@ -530,7 +870,7 @@ int bootstrap_run(struct boot_opts *o)
 	/* download + verify */
 	/*
 	 * Host-side GPG verification uses only explicitly supplied keys
-	 * (--early-gpg-key).  If none are supplied, host-side GPG checking is
+	 * (--gpg-key).  If none are supplied, host-side GPG checking is
 	 * implicitly disabled; no package is fetched to obtain keys.
 	 */
 	if (!rpm_ctx_have_keys(&ctx))
@@ -688,19 +1028,36 @@ int bootstrap_run(struct boot_opts *o)
 		free(target_rpmdb);
 
 		/*
-		 * Target-side GPG verification is enabled when the target has its
-		 * own keys (from an installed *-gpg-keys package or copied files);
-		 * otherwise it is disabled for the transaction.
+		 * Bootstrap keys are shared between host verification and target
+		 * Stage 2 verification.  If none were supplied, Stage 2 runs
+		 * without target-side GPG verification.
 		 */
-		int gpg_disabled = 0;
-		{
-			int n = import_target_keys(&cfg, o->root);
-			if (n > 0)
-				LOGI("bootstrap: imported %d signing keys into the target", n);
-			else {
-				LOGW("bootstrap: no target signing keys found; disabling GPG checks for the transaction");
-				gpg_disabled = 1;
+		int gpg_disabled = 1;
+		size_t keyseq = 0;
+		if (key_paths.n > 0) {
+			int imported = 0;
+			for (size_t i = 0; i < key_paths.n; i++) {
+				char *detail = NULL;
+				if (import_key_target_temp(&cfg, o->root,
+							   key_paths.v[i], &keyseq,
+							   &detail) == 0) {
+					imported++;
+				} else {
+					LOGW("bootstrap: importing signing key %s: %s",
+					     key_paths.v[i], detail ? detail : "failed");
+				}
+				free(detail);
 			}
+			if (imported > 0) {
+				LOGI("bootstrap: imported %d bootstrap signing keys into the target",
+				     imported);
+				gpg_disabled = 0;
+			} else {
+				LOGE("bootstrap: failed to import bootstrap signing keys into the target");
+				goto out;
+			}
+		} else {
+			LOGW("bootstrap: no signing keys supplied; target Stage 2 GPG verification disabled");
 		}
 
 		/*
@@ -725,6 +1082,13 @@ int bootstrap_run(struct boot_opts *o)
 		}
 
 		/*
+		 * Import package-signing keys referenced by enabled target
+		 * repositories after Stage 2 so the target is ready for later
+		 * package operations even without --include.
+		 */
+		import_target_repo_keys(&cfg, o->root, &dl, arch, &keyseq);
+
+		/*
 		 * Stage 3: the extra packages (--include), resolved and installed
 		 * by the target's own dnf from its repository configuration.  By
 		 * now the release package is registered, so dnf determines
@@ -739,7 +1103,7 @@ int bootstrap_run(struct boot_opts *o)
 		}
 		if (extras.n > 0) {
 			LOGI("bootstrap: installing %zu extra packages from the target's repositories", extras.n);
-			if (run_dnf(o, &extras, &cfg, gpg_disabled, &err) != 0) {
+			if (run_dnf(o, &extras, &cfg, &err) != 0) {
 				LOGE("bootstrap: extra package install failed: %s", err ? err : "?");
 				sv_free(&extras);
 				goto out;
@@ -777,6 +1141,7 @@ out:
 	pkglist_free(&bootstrap);
 	pkglist_free(&recommends);
 	sv_free(&sysset);
+	sv_free(&key_paths);
 	sv_free(&seed);
 	sv_free(&excludes);
 	if (metas) {

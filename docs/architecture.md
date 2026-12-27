@@ -102,29 +102,44 @@ capabilities are skipped, so a single seed works across distributions and only
 further early-stage entries; entries are exact package names (for example
 `fedora-gpg-keys`, `fedora-repos`, `fedora-release`).
 
-**`--early-repo` and `--early-gpg-key` are Stage-0 inputs only.** They are used
-to fetch and verify the bootstrap packages; they are never written into the
-target's repository configuration. Host-side GPG verification uses only the
-explicitly supplied keys and is implicitly disabled when none are given (there
-is no `--no-gpg-check` flag). Stage 3 uses the target's own repository
-configuration and keys, which come from packages installed with
-`--early-include` (the distribution's `*-repos`, `*-release`, `*-gpg-keys`) or
-from files copied with `--file SRC:DEST`.
+**`--early-repo` is a Stage-0 input.** It is used to fetch the bootstrap
+packages and is never written into the target's repository configuration.
+**`--gpg-key` is the bootstrap trust key**: it is used for host-side
+verification in Stage 0 and the same key files are imported into the target
+rpmdb before Stage 2 (via a temporary in-target file removed after import). If
+none is supplied, both host-side GPG and target Stage 2 GPG verification are
+disabled (there is no `--no-gpg-check` flag; package checksums and digests are
+still verified). Stage 3 uses the target's own repository configuration and
+keys, which come from packages installed with `--early-include` (the
+distribution's `*-repos`, `*-release`, `*-gpg-keys`) or from files copied with
+`--file SRC:DEST`.
+
+After Stage 2, package-signing keys referenced by enabled target repository
+configurations are imported into the target rpmdb (local `file://` keys
+directly, remote URLs fetched via librepo and imported via a temporary file;
+variables such as `$releasever`, `$basearch`, `$arch` are resolved from target
+`dnf --dump-variables` with target architecture and `/etc/os-release`
+fallbacks). This happens even when `--include` is empty so the target is ready
+for later package operations without importing unused keys from key packages.
+Repository metadata keys for `repo_gpgcheck` remain in DNF's separate
+per-repository keyring and are managed by target DNF on repository access.
 
 The target root filesystem must contain **no host-side files**. Nothing from
-the host is copied into it except explicit `--file` entries and the verified
-bootstrap RPMs (staged, installed and then removed): no CA bundle, no host key
-files, no generated repository configuration. Host-side RPM configuration is
-not consulted either: `rpmReadConfigFiles()` is never called, so the host's
-`rpmrc`, macro files and user macros cannot influence package parsing,
-verification or extraction. The target's TLS trust store
-comes from its own `ca-certificates` package, added with `--early-include`, so
-Stage 3's repository access is verified over TLS. Package integrity is
-additionally enforced by GPG: the host verifies every bootstrap and
-weak-dependency package in Stage 0, the target's own package manager verifies
-the staged files again on the local install, and the target's dnf verifies the
-`--include` packages (`gpgcheck=1`) against the imported distribution keys. The
-only other temporary host input is `resolv.conf`, which is removed afterwards.
+the host is copied into it except explicit `--file` entries, the verified
+bootstrap RPMs (staged, installed and then removed), and temporary key files
+for `--gpg-key` (imported and removed immediately): no CA bundle, no persistent
+host key files, no generated repository configuration. Host-side RPM
+configuration is not consulted either: `rpmReadConfigFiles()` is never called,
+so the host's `rpmrc`, macro files and user macros cannot influence package
+parsing, verification or extraction. The target's TLS trust store comes from
+its own `ca-certificates` package, added with `--early-include`, so Stage 3's
+repository access is verified over TLS. Package integrity is additionally
+enforced by GPG: when `--gpg-key` keys are supplied, the host verifies every
+bootstrap and weak-dependency package in Stage 0, the target's own package
+manager verifies the staged files again on the local install with the same
+keys, and Stage 3's dnf verifies `--include` packages against repository keys.
+The only other temporary host input is `resolv.conf`, which is removed
+afterwards.
 
 ## Stages
 
@@ -227,8 +242,9 @@ The authoritative sequence is:
 
 ```text
 rpmdb --initdb                              # the target's own rpm creates its database
-rpm --import KEYS                           # the target's own rpm imports the distribution keys
+rpm --import <bootstrap keys>               # --gpg-key keys, if supplied
 dnf --disablerepo=* install <staged rpms>   # Stage 2: bootstrap + optional weak RPMs
+rpm --import <repo config package keys>     # enabled target repos, always ready
 dnf install <--include>                     # Stage 3: extra packages from target repositories
 ```
 
@@ -238,7 +254,10 @@ disabled** (it falls back to `rpm` if the target has no dnf). Because there is
 no repository access, the resolved versions are pinned and no release value is
 needed; because dnf performs the transaction, the bootstrap set is recorded in
 `dnf history` as the first transaction. The staged files are removed once the
-install succeeds, so the user only ever sees the completed root.
+install succeeds, so the user only ever sees the completed root. If no
+`--gpg-key` was supplied, Stage 2 skips target GPG verification; after Stage 2,
+repository package-signing keys referenced by enabled repo configs are imported
+even when `--include` is empty.
 
 When `--with-recommends` is enabled, Stage 0 performed the second solve on the
 exact resolved bootstrap packages with `SOLVER_FLAG_IGNORE_RECOMMENDED` cleared.
@@ -256,9 +275,11 @@ target's own `dnf` from its repository configuration over verified TLS (the
 target's `ca-certificates` provides the trust store). The release package is
 now registered in the rpmdb, so dnf determines `releasever` itself. Weak
 dependencies of `--include` packages follow `--with-recommends`: enabled with
-it, disabled without it. All authoritative work (rpmdb, scriptlets, triggers,
-ownership, metadata) remains on the target side. `--bootstrap-only` stops
-before Stage 2, so it does not run Stage 2 or Stage 3.
+it, disabled without it. Stage 3 does not inherit the Stage 2 “no bootstrap
+key” GPG-disabled state; it follows target repository configuration. All
+authoritative work (rpmdb, scriptlets, triggers, ownership, metadata) remains
+on the target side. `--bootstrap-only` stops before Stage 2, so it does not run
+Stage 2 or Stage 3.
 
 ## Invariants
 
