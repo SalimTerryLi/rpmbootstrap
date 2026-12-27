@@ -17,7 +17,7 @@ ifneq ($(strip $(DEPS_SRC)),)
 CMAKE_ARGS += -DRPMB_DEPS_SRC_DIR=$(abspath $(DEPS_SRC))
 endif
 
-.PHONY: all build test clean reconfig
+.PHONY: all build test clean distclean reconfig
 
 all: build
 
@@ -31,5 +31,16 @@ test: build
 reconfig:
 	$(CMAKE) -S . -B $(BUILD) $(CMAKE_ARGS)
 
+# Keep <build>/src, the default third-party source download cache, so the next
+# build does not have to fetch the archives again.
 clean:
-	rm -rf $(BUILD)
+	if [ -d "$(BUILD)/src" ]; then \
+		find "$(BUILD)" -mindepth 1 -maxdepth 1 ! -name src \
+			-exec rm -rf -- {} +; \
+	else \
+		rm -rf -- "$(BUILD)"; \
+	fi
+
+# Remove the whole build tree, including downloaded source archives.
+distclean:
+	rm -rf -- "$(BUILD)"
