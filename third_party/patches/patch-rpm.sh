@@ -34,6 +34,17 @@ sed -i 's/find_program(SCDOC NAMES scdoc REQUIRED)/find_program(SCDOC NAMES scdo
 # using libarchive from the libraries this project builds, the build will fail.
 sed -i '/pkg_check_modules(LIBARCHIVE REQUIRED IMPORTED_TARGET libarchive)/d' "$D/CMakeLists.txt"
 
+# Upstream adds -fhardened when available.  If the caller's build flags already
+# define _FORTIFY_SOURCE (common in packaging builds), GCC warns that
+# -fhardened cannot enable it.  Silence that warning without dropping any
+# hardening options.
+sed -i '/^add_subdirectory(include\/rpm)/i\
+check_c_compiler_flag(-Wno-hardened rpmb_has_wno_hardened)\
+if(rpmb_has_wno_hardened)\
+    add_compile_options(-Wno-hardened)\
+endif()
+' "$D/CMakeLists.txt"
+
 # Only build the parts this project needs: include/, misc/, rpmio/, lib/.
 for d in docs build sign tools fileattrs scripts plugins python tests po; do
 	sed -i "/add_subdirectory($d)/d" "$D/CMakeLists.txt"
