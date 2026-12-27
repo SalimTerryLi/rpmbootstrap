@@ -170,6 +170,9 @@ Stage 2 transaction.
 
 ### Stage 1 — extract the bootstrap runtime
 
+Stage 1 requires effective root privileges. Print modes exit before this
+check.
+
 `src/rpmops.c` opens each RPM with `rpmReadPackageFile` (which verifies
 digests and signatures), attaches the payload decompressor
 (`Fdopen(fd, "r.zstd" | "r.xz" | "r.gzip" | "r.bzip2")`) and iterates the cpio

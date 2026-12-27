@@ -204,6 +204,9 @@ extracted bootstrap payloads but no authoritative rpmdb, staged RPMs, target
 weak dependencies or `--include` packages. `--with-recommends` does not change
 this mode because no install stage runs.
 
+A full bootstrap, including Stage 1 raw extraction, requires effective root
+privileges (run as root or via `sudo`); print modes can run unprivileged.
+
 Cross-architecture targets need no special mode: when `--arch` differs from the
 host, the target's binaries are executed through `binfmt_misc` (for example
 `qemu-user-static`) just like native ones.

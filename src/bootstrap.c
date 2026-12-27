@@ -521,6 +521,12 @@ int bootstrap_run(struct boot_opts *o)
 		goto out;
 	}
 
+	/* Full bootstrapping is designed to require root privileges. */
+	if (geteuid() != 0) {
+		LOGE("bootstrap: root privileges are required (run as root or via sudo)");
+		goto out;
+	}
+
 	/* download + verify */
 	/*
 	 * Host-side GPG verification uses only explicitly supplied keys
