@@ -21,5 +21,5 @@
 #     --gpg-key /path/to/RPM-GPG-KEY-openruyi
 
 --arch riscv64
---early-repo https://boat.openruyi.cn/stable/rva23/
+--early-repo https://boat.openruyi.cn/creek/rva23/
 --early-include openruyi-release,openruyi-repos,ca-certificates
