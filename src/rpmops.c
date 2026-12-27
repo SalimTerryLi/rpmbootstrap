@@ -153,6 +153,14 @@ int rpm_ctx_have_keys(const struct rpm_ctx *ctx)
 	return ctx->nkeys > 0;
 }
 
+void rpm_ctx_disable_signatures(struct rpm_ctx *ctx)
+{
+	if (!ctx || !ctx->ts)
+		return;
+	rpmts ts = (rpmts)ctx->ts;
+	rpmtsSetVSFlags(ts, rpmtsVSFlags(ts) | RPMVSF_MASK_NOSIGNATURES);
+}
+
 /*
  * Inspect a package's generation for reporting.  The file digest algorithm
  * (RPMTAG_FILEDIGESTALGO; absent means MD5) and the building RPM version

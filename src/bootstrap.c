@@ -873,8 +873,10 @@ int bootstrap_run(struct boot_opts *o)
 	 * (--gpg-key).  If none are supplied, host-side GPG checking is
 	 * implicitly disabled; no package is fetched to obtain keys.
 	 */
-	if (!rpm_ctx_have_keys(&ctx))
+	if (!rpm_ctx_have_keys(&ctx)) {
 		LOGW("bootstrap: no signing keys supplied; host-side GPG verification disabled");
+		rpm_ctx_disable_signatures(&ctx);
+	}
 
 	int host_have_keys = rpm_ctx_have_keys(&ctx);
 	int stage_weak = want_weak && !o->bootstrap_only;

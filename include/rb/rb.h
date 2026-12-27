@@ -176,6 +176,8 @@ int rpm_ctx_init(struct rpm_ctx *ctx, char **err);
 void rpm_ctx_free(struct rpm_ctx *ctx);
 int rpm_ctx_add_key(struct rpm_ctx *ctx, const char *path, char **err);
 int rpm_ctx_have_keys(const struct rpm_ctx *ctx);
+/* Skip OpenPGP signature processing on the host transaction set. */
+void rpm_ctx_disable_signatures(struct rpm_ctx *ctx);
 
 /* Verify a package's digests and (optionally) signature without extracting.
  * When sym_paths/sym_targets are non-NULL, every symlink in the package's file

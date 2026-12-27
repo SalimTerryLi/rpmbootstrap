@@ -51,8 +51,9 @@ authenticated at this layer. The primary trust anchor is the package signature.
 
 Host-side and target Stage 2 verification share the same explicit bootstrap
 keys supplied with `--gpg-key`. If no key is supplied, both host-side and
-target Stage 2 GPG signature checking are disabled; package checksums/digests
-are still verified, and repo package-signing keys are imported after Stage 2.
+target Stage 2 GPG signature checking are disabled (the host sets
+`RPMVSF_MASK_NOSIGNATURES`); package checksums/digests are still verified, and
+repo package-signing keys are imported after Stage 2.
 
 In a `-DRPMB_CRYPTO=none` build there is no host-side OpenPGP backend:
 host-side verification checks package **digests** only (rpm header/payload
