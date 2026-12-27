@@ -49,7 +49,7 @@ authenticated at this layer. The primary trust anchor is the package signature.
 
 Host-side verification uses only the keys supplied with `--early-gpg-key`. If
 no key is supplied, host-side GPG checking is implicitly disabled.
-`--early-repo` and `--early-gpg-key` are Stage-0 inputs; Stage 4 uses the
+`--early-repo` and `--early-gpg-key` are Stage-0 inputs; Stage 3 uses the
 target's own repository configuration and keys.
 
 In a `-DRPMB_CRYPTO=none` build there is no OpenPGP backend at all:
@@ -76,7 +76,7 @@ target's own `rpm`, before the target installs anything.
 
 No host CA bundle is placed in the target. Instead the target's own
 `ca-certificates` package (added with `--early-include`) provides its TLS trust
-store, so Stage 4's repository access is verified over TLS. Package integrity
+store, so Stage 3's repository access is verified over TLS. Package integrity
 is also enforced by GPG: when keys are supplied with `--early-gpg-key`, the
 host GPG-verifies every bootstrap and weak-dependency RPM in Stage 0; the target
 verifies those same files again on the local install, and the target's dnf
@@ -87,19 +87,18 @@ distribution keys.
 
 Trust is reinforced inside the target. Stage 2 imports the distribution keys
 with the target's own `rpm --import` and installs the staged bootstrap RPMs
-with the target's own `dnf` (all repositories disabled), which checks their
-signatures against those keys. Stage 3 does the same offline for the separately
-staged weak-dependency set when `--with-recommends` is enabled and the run
-reaches Stage 2. Stage 4's
-dnf then installs `--include` from the target's repositories over TLS with
-`gpgcheck=1`. If no target keys can be found, `rpmbootstrap` warns and disables
-GPG checks for those transactions only; the host-side verification already
-authenticated the staged RPM sets.
+together with the optional weak-dependency set (when `--with-recommends` is
+enabled) in one transaction with the target's own `dnf` (all repositories
+disabled), which checks their signatures against those keys. Stage 3's dnf then
+installs `--include` from the target's repositories over TLS with `gpgcheck=1`.
+If no target keys can be found, `rpmbootstrap` warns and disables GPG checks
+for those transactions only; the host-side verification already authenticated
+the staged RPM sets.
 
 ## Two independent layers
 
 - **Host-side** verification (librpm) authenticates the bootstrap packages
-  extracted in Stage 1 and the weak dependencies staged for Stage 3.
+  extracted in Stage 1 and the weak dependencies staged for Stage 2.
 - **Target-side** verification (target rpm/dnf) authenticates the
   authoritative install.
 

@@ -34,20 +34,19 @@ configurations.
 
 1. **Stage 0** (host): fetch repository metadata, resolve a bootstrap runtime,
    download and verify the RPMs. `--early-repo` and `--early-gpg-key` are used
-   **only** here.
+   **only** here. With `--with-recommends`, the weak-dependency closure is also
+   resolved, downloaded and verified here.
 2. **Stage 1** (host): extract the bootstrap payloads into the target root and
-   stage the verified RPM files inside it (staging is skipped by
+   stage the verified RPM files inside it — the bootstrap set, plus the
+   weak-dependency set when `--with-recommends` is enabled (staging is skipped by
    `--bootstrap-only`).
-3. **Stage 2** (target): the target's own `dnf` installs *exactly* those staged
-   RPM files with all repositories disabled — offline, so the resolved versions
-   are pinned and no release value is needed, and the install is recorded in the
-   dnf history (with a fall back to `rpm` if the target has no dnf).
-4. **Stage 3** (target, optional): with `--with-recommends`, the target's
-   own `dnf` installs the weak dependencies that the hard-only bootstrap solve
-   had dropped. They are resolved from the same `--early-repo` repositories,
-   downloaded and verified in Stage 0, staged separately, and installed
-   offline, so no target repository configuration is needed.
-5. **Stage 4** (target, optional): the target's own `dnf` installs the extra
+3. **Stage 2** (target): the target's own `dnf` installs *exactly* all staged
+   RPM files in one transaction with all repositories disabled — offline, so the
+   resolved versions are pinned and no release value is needed, and the install
+   is recorded in the dnf history (with a fall back to `rpm` if the target has
+   no dnf). This single transaction covers the bootstrap set and, when
+   requested, its weak-dependency closure.
+4. **Stage 3** (target, optional): the target's own `dnf` installs the extra
    `--include` packages from its repository configuration over verified TLS
    (using the target's own CA bundle). The release package is now registered, so
    dnf determines `releasever` itself.
@@ -61,11 +60,11 @@ whatever repository configuration the target will use later. The result is only
 the runtime needed to execute the target's own package manager, not a base
 system.
 
-Stage 3 is opt-in (`--with-recommends`) and adds the weak-dependency closure
-of exactly the resolved bootstrap packages to the installed root. It remains
-offline and uses the same early repositories.
+`--with-recommends` is opt-in and adds the weak-dependency closure of exactly
+the resolved bootstrap packages to the installed root. Those packages remain
+part of the offline Stage 2 transaction and use the same early repositories.
 
-Stage 4 is the only part that uses the target's own repository configuration,
+Stage 3 is the only part that uses the target's own repository configuration,
 and it is skipped when `--include` is empty.
 
 ## Distro-unaware bootstrap
@@ -99,29 +98,29 @@ $ build/rpmbootstrap \
   `fedora-gpg-keys,fedora-repos,fedora-release,ca-certificates`. This is how the
   distribution's key/repository packages, repository configuration and release
   files become available to the target. Include the distribution's `ca-certificates` package
-  here so the target has a TLS trust store for Stage 4's network access.
-- **`--with-recommends`** — after Stage 2, install the weak dependencies
+  here so the target has a TLS trust store for Stage 3's network access.
+- **`--with-recommends`** — with the bootstrap, install the weak dependencies
   (`Recommends`) of the resolved bootstrap packages. The extra closure is
   resolved from the same `--early-repo` repositories, downloaded and verified on
-  the host, staged separately, and installed offline by the target's own
-  `dnf`/`rpm`. See Stage 3. It has no execution effect with `--bootstrap-only`,
-  which stops before Stage 2.
+  the host, staged together with the bootstrap RPMs, and installed offline by
+  the target's own `dnf`/`rpm` in the same Stage 2 transaction. It has no
+  execution effect with `--bootstrap-only`, which stops before Stage 2.
 - **`--include PKG`** — extra packages installed by the target's dnf in
-  Stage 4, after the local bootstrap install and optional weak-dependency stage.
+  Stage 3, after the local bootstrap install.
 - **`--file SRC:DEST`** — explicitly copy a host file into the target. This is
   the only way host files enter the root, and only on request (for example a
   repository configuration when `--early-include` is not enough). If `DEST`
   ends in `/`, the source basename is kept.
 
 `--early-repo` and `--early-gpg-key` are deliberately **not** turned into target
-configuration: Stage 4 uses whatever repository configuration the target has,
+configuration: Stage 3 uses whatever repository configuration the target has,
 which comes from packages installed via `--early-include` or from `--file`.
 
-Stage 2 installs the staged RPM files with the target's own `dnf` (all
+Stage 2 installs all staged RPM files with the target's own `dnf` (all
 repositories disabled), so there is no repository access, no release-value
 derivation, and the install appears in `dnf history` as the first transaction.
-Stage 3 does the same for the separately staged weak-dependency set. If the
-target has no dnf, `rpm` is used instead. Stage 4's dnf reads the release from
+This includes the weak-dependency set when `--with-recommends` is given. If the
+target has no dnf, `rpm` is used instead. Stage 3's dnf reads the release from
 the now-installed release package.
 
 ## Relationship to debootstrap
@@ -133,8 +132,8 @@ but it deliberately solves a narrower problem and behaves differently:
 | | debootstrap | rpmbootstrap |
 | --- | --- | --- |
 | What it installs | a complete base system in one pass | only the runtime needed to run the target package manager (`rpm` + package manager + shell + `--early-include`), plus the optional weak-dependency closure (`--with-recommends`) |
-| Dependency policy | the mirror's own priority/required rules | hard dependencies of the capability seeds and `--early-include`; **`Recommends` are excluded** unless the optional `--with-recommends` stage is enabled |
-| Repositories | the single mirror being bootstrapped | the explicit `--early-repo` URLs for the bootstrap (Stages 0–2) and optional weak dependencies (Stage 3); the target's own configuration only for the optional `--include` step (Stage 4) |
+| Dependency policy | the mirror's own priority/required rules | hard dependencies of the capability seeds and `--early-include`; **`Recommends` are excluded** unless `--with-recommends` enables them |
+| Repositories | the single mirror being bootstrapped | the explicit `--early-repo` URLs for the bootstrap (Stages 0–2), including optional weak dependencies; the target's own configuration only for the optional `--include` step (Stage 3) |
 | End state | the final system is produced by debootstrap | a *seed* that can run the target's own package manager; the final system is whatever that manager (or the user) installs afterwards |
 
 The key consequence: Stages 0+1+2 are a minimal, deterministic **bootstrap
@@ -149,7 +148,7 @@ entries and the verified RPM files of the bootstrap and weak-dependency sets
 (which are staged inside the target, installed by its own package manager, and
 then removed). No CA bundle is injected from the host: the target's own
 `ca-certificates` package (added with `--early-include`) provides its TLS trust
-store, and Stage 4's dnf verifies HTTPS normally. Package integrity is
+store, and Stage 3's dnf verifies HTTPS normally. Package integrity is
 additionally enforced by GPG: when host keys are supplied, the host verifies
 every bootstrap and weak-dependency RPM in Stage 0; the target imports its
 distribution keys (from an early-included `*-gpg-keys` or `*-repos` package)
@@ -194,8 +193,8 @@ defaults to `$RPMBOOTSTRAP_CACHE`, else `$XDG_CACHE_HOME/rpmbootstrap`, else
 starts again from Stage 0 while reusing the cached metadata/packages, and no
 numeric state file is written.
 
-`--bootstrap-only` stops after Stage 1 raw extraction and skips Stage 2, Stage 3
-and Stage 4. The resulting root is intentionally **not runnable**: it has the
+`--bootstrap-only` stops after Stage 1 raw extraction and skips Stage 2 and
+Stage 3. The resulting root is intentionally **not runnable**: it has the
 extracted bootstrap payloads but no authoritative rpmdb, staged RPMs, target
 weak dependencies or `--include` packages. `--with-recommends` does not change
 this mode because no install stage runs. `--print-packages` still shows the

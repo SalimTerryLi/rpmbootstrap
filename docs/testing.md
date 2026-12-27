@@ -27,7 +27,7 @@ $ sudo ./scripts/integration-fedora.sh 44 /var/tmp/fedora44
 
 ## Manual checks
 
-A full run (Stage 0/1/2, plus Stage 4 for `--include`):
+A full run (Stage 0/1/2, plus Stage 3 for `--include`):
 
 ```console
 $ build/rpmbootstrap --profile profiles/fedora.args /var/tmp/fedora44
@@ -37,7 +37,7 @@ $ chroot /var/tmp/fedora44 /usr/bin/dnf5 --version
 $ chroot /var/tmp/fedora44 /bin/sh -c 'echo shell-ok'
 ```
 
-Add the optional weak-dependency stage:
+Include the optional weak-dependency set in the Stage 2 transaction:
 
 ```console
 $ build/rpmbootstrap --profile profiles/fedora.args --with-recommends /var/tmp/fedora44-weak
@@ -63,7 +63,7 @@ $ test ! -e /var/tmp/rootfs/var/cache/rpmbootstrap
 ```
 
 No rpmdb is initialized, no RPMs are staged and no target transaction runs.
-`--include` and `--with-recommends` do not add install stages in this mode.
+Neither `--include` nor `--with-recommends` causes installation in this mode.
 
 Other checks:
 

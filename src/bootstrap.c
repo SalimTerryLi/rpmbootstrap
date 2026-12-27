@@ -247,14 +247,13 @@ static int import_target_keys(const struct ns_config *cfg, const char *root)
 }
 
 /* Staged RPMs are copied into the target here so the authoritative install can
- * run with the target's own rpm and no repository access.  Bootstrap and
- * optional weak-dependency sets use separate directories so Stage 2 can install
- * only the former. */
+ * run with the target's own package manager and no repository access.  The
+ * bootstrap set and the optional weak-dependency set are staged together and
+ * installed in a single transaction. */
 #define STAGED_RPMS "var/cache/rpmbootstrap/rpms"
-#define STAGED_WEAK "var/cache/rpmbootstrap/recommends"
 
 static int stage_rpms(const char *root, const struct strvec *rpms,
-		      const char *subdir, char **err)
+		      const char *subdir, size_t start, char **err)
 {
 	char *dir = path_join(root, subdir);
 	if (mkdir_p(dir, 0700) != 0) {
@@ -263,7 +262,7 @@ static int stage_rpms(const char *root, const struct strvec *rpms,
 		return -1;
 	}
 	for (size_t i = 0; i < rpms->n; i++) {
-		char *dst = xasprintf("%s/%04zu.rpm", dir, i);
+		char *dst = xasprintf("%s/%04zu.rpm", dir, start + i);
 		if (copy_file(rpms->v[i], dst) != 0) {
 			rb_error(err, "cannot stage %s", rpms->v[i]);
 			free(dst);
@@ -272,8 +271,6 @@ static int stage_rpms(const char *root, const struct strvec *rpms,
 		}
 		free(dst);
 	}
-	LOGI("bootstrap: staged %zu RPMs in %s for the local install",
-	     rpms->n, subdir);
 	free(dir);
 	return 0;
 }
@@ -338,21 +335,19 @@ static char *target_dnf(const char *root)
 }
 
 /*
- * Install one staged RPM set with the target's own package manager.  This is
- * the authoritative local install: it uses exactly the RPMs resolved and
- * verified in Stage 0, needs no repository metadata (all repositories are
- * disabled) and therefore no releasever.  Using dnf keeps the install in the
- * dnf history and records install reasons; if the target has no dnf, fall back
- * to rpm.
+ * Install the staged RPMs with the target's own package manager.  This is the
+ * authoritative local install: it uses exactly the RPMs resolved and verified
+ * in Stage 0 (bootstrap set plus any optional weak-dependency packages), needs
+ * no repository metadata (all repositories are disabled) and therefore no
+ * releasever.  Using dnf keeps the install in the dnf history and records
+ * install reasons; if the target has no dnf, fall back to rpm.
  */
 static int install_staged_rpms(const struct ns_config *cfg, const char *root,
-			       const char *subdir, const char *label,
-			       int gpg_disabled, char **err)
+			       const char *subdir, int gpg_disabled, char **err)
 {
 	int n = staged_rpm_count(root, subdir);
 	if (n <= 0) {
-		rb_error(err, "no staged %s RPMs to install in %s/%s",
-			 label, root, subdir);
+		rb_error(err, "no staged RPMs to install in %s/%s", root, subdir);
 		return -1;
 	}
 	char *dnf = target_dnf(root);
@@ -365,12 +360,12 @@ static int install_staged_rpms(const struct ns_config *cfg, const char *root,
 				gpg_disabled ? " --nogpgcheck" : "",
 				gpg_disabled ? " --setopt=gpgcheck=False" : "",
 				subdir);
-		LOGI("bootstrap: locally installing %d staged %s RPMs with the target dnf (offline)",
-		     n, label);
+		LOGI("bootstrap: locally installing %d staged RPMs with the target dnf (offline)",
+		     n);
 	} else {
 		cmd = xasprintf("exec /usr/bin/rpm -i /%s/*.rpm", subdir);
-		LOGI("bootstrap: locally installing %d staged %s RPMs with the target rpm",
-		     n, label);
+		LOGI("bootstrap: locally installing %d staged RPMs with the target rpm",
+		     n);
 	}
 	free(dnf);
 	char *argv[] = { "/bin/sh", "-c", cmd, NULL };
@@ -645,7 +640,7 @@ int bootstrap_run(struct boot_opts *o)
 	 */
 	if (o->bootstrap_only) {
 		if (o->with_recommends)
-			LOGI("bootstrap: --bootstrap-only: weak-dependency stage not run");
+			LOGI("bootstrap: --bootstrap-only: weak-dependency packages not installed");
 		if (sysset.n)
 			LOGI("bootstrap: --bootstrap-only: %zu --include packages not installed",
 			     sysset.n);
@@ -658,18 +653,25 @@ int bootstrap_run(struct boot_opts *o)
 	/*
 	 * Stage the verified RPMs inside the target so the authoritative install
 	 * can run the target's own package manager on exactly these files, with
-	 * no repository access.  Weak dependencies use a separate staging
-	 * directory so the bootstrap transaction installs only the bootstrap set.
+	 * no repository access.  Optional weak-dependency RPMs are staged in the
+	 * same directory so Stage 2 installs the complete set in one transaction.
 	 */
-	if (stage_rpms(o->root, &downloaded, STAGED_RPMS, &err) != 0) {
+	size_t staged_count = 0;
+	if (stage_rpms(o->root, &downloaded, STAGED_RPMS, staged_count, &err) != 0) {
 		LOGE("%s", err ? err : "staging RPMs failed");
 		goto out;
 	}
-	if (stage_weak && weak_downloaded.n > 0 &&
-	    stage_rpms(o->root, &weak_downloaded, STAGED_WEAK, &err) != 0) {
-		LOGE("%s", err ? err : "staging weak-dependency RPMs failed");
-		goto out;
+	staged_count += downloaded.n;
+	if (stage_weak && weak_downloaded.n > 0) {
+		if (stage_rpms(o->root, &weak_downloaded, STAGED_RPMS,
+			       staged_count, &err) != 0) {
+			LOGE("%s", err ? err : "staging weak-dependency RPMs failed");
+			goto out;
+		}
+		staged_count += weak_downloaded.n;
 	}
+	LOGI("bootstrap: staged %zu RPMs in %s for the local install",
+	     staged_count, STAGED_RPMS);
 
 	{
 		/* mounts */
@@ -715,44 +717,31 @@ int bootstrap_run(struct boot_opts *o)
 		}
 
 		/*
-		 * Stage 2: the authoritative install of the bootstrap set, performed
-		 * by the target's own rpm on the staged files.  This is entirely
-		 * local (no repository metadata, no releasever) and installs exactly
-		 * the versions that were resolved and verified in Stage 0.
+		 * Stage 2: the authoritative install of the bootstrap set, plus
+		 * the weak-dependency set when --with-recommends is enabled,
+		 * performed by the target's own package manager on the staged
+		 * files.  This is entirely local (no repository metadata, no
+		 * releasever) and installs exactly the versions that were resolved
+		 * and verified in Stage 0.
 		 */
-		if (install_staged_rpms(&cfg, o->root, STAGED_RPMS, "bootstrap",
+		if (o->with_recommends) {
+			if (recommends.n > 0)
+				LOGI("bootstrap: install includes %zu weak-dependency packages",
+				     recommends.n);
+			else
+				LOGI("bootstrap: no weak dependencies to install");
+		}
+		if (install_staged_rpms(&cfg, o->root, STAGED_RPMS,
 					gpg_disabled, &err) != 0) {
 			LOGE("bootstrap: local install failed: %s", err ? err : "?");
 			goto out;
 		}
 
 		/*
-		 * Stage 3 (optional, --with-recommends): install the weak
-		 * dependencies that the hard-only bootstrap solve deliberately
-		 * dropped.  They were resolved with recommends enabled, downloaded
-		 * and verified in Stage 0, and staged separately from the bootstrap
-		 * set; the target's own dnf/rpm installs them offline.
-		 */
-		if (o->with_recommends) {
-			if (recommends.n > 0) {
-				LOGI("bootstrap: installing %zu weak-dependency packages",
-				     recommends.n);
-				if (install_staged_rpms(&cfg, o->root, STAGED_WEAK,
-							"weak-dependency", gpg_disabled, &err) != 0) {
-					LOGE("bootstrap: weak-dependency install failed: %s",
-					     err ? err : "?");
-					goto out;
-				}
-			} else {
-				LOGI("bootstrap: no weak dependencies to install");
-			}
-		}
-
-		/*
-		 * Stage 4: the extra packages (--include), resolved and installed by
-		 * the target's own dnf from its repository configuration.  By now
-		 * the release package is registered, so dnf determines releasever
-		 * itself.
+		 * Stage 3: the extra packages (--include), resolved and installed
+		 * by the target's own dnf from its repository configuration.  By
+		 * now the release package is registered, so dnf determines
+		 * releasever itself.
 		 */
 		struct strvec extras;
 		sv_init(&extras);
