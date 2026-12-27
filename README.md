@@ -325,10 +325,10 @@ prepared before the build starts. Place these files in a directory and pass it
 as `RPMB_DEPS_SRC_DIR`; the build then uses them instead of downloading:
 
 ```text
-libsolv-0.7.32.tar.gz   https://github.com/openSUSE/libsolv/archive/refs/tags/0.7.32.tar.gz
-rpm-6.0.2.tar.gz        https://github.com/rpm-software-management/rpm/archive/refs/tags/rpm-6.0.2-release.tar.gz
+libsolv-0.7.42.tar.gz   https://github.com/openSUSE/libsolv/archive/refs/tags/0.7.42.tar.gz
+rpm-6.1.1.tar.gz        https://github.com/rpm-software-management/rpm/archive/refs/tags/rpm-6.1.1-release.tar.gz
 libpgpr-1.3.tar.gz      https://github.com/rpm-software-management/libpgpr/archive/refs/tags/1.3.tar.gz
-librepo-1.21.2.tar.gz   https://github.com/rpm-software-management/librepo/archive/refs/tags/1.21.2.tar.gz
+librepo-1.22.1.tar.gz   https://github.com/rpm-software-management/librepo/archive/refs/tags/1.22.1.tar.gz
 ```
 
 For example, from an RPM spec:
@@ -348,7 +348,7 @@ present. Otherwise the archives are downloaded into `<build>/src` and kept
 there, so later builds run offline. `make build DEPS_SRC=<dir>` (or exporting
 `RPMB_DEPS_SRC_DIR`) passes the directory through; cached archives may use
 either the canonical names above or the names derived from the download URL
-(for example `0.7.32.tar.gz`).
+(for example `0.7.42.tar.gz`).
 
 Build dependencies (Debian names):
 

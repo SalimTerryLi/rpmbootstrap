@@ -16,10 +16,10 @@
 
 include(ExternalProject)
 
-set(RPMB_LIBSOLV_VERSION "0.7.32")
-set(RPMB_RPM_VERSION "6.0.2")
+set(RPMB_LIBSOLV_VERSION "0.7.42")
+set(RPMB_RPM_VERSION "6.1.1")
 set(RPMB_LIBPGPR_VERSION "1.3")
-set(RPMB_LIBREPO_VERSION "1.21.2")
+set(RPMB_LIBREPO_VERSION "1.22.1")
 
 # When RPMB_DEPS_SRC_DIR is explicitly supplied it is an offline source
 # directory: every archive must already exist there and remote fallback is
@@ -110,6 +110,7 @@ rpmb_source_url(RPMB_LIBREPO_URL
 # ---------------------------------------------------------------------------
 ExternalProject_Add(rpmb_libsolv
 	URL "${RPMB_LIBSOLV_URL}"
+	URL_HASH SHA256=01d30c5c60c2f07f6f9427d325ab34d6414e5c6a812b1008cb469fb05e4c310d
 	DOWNLOAD_DIR "${RPMB_DEPS_SRC_DIR}"
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 	INSTALL_COMMAND ""
@@ -159,6 +160,7 @@ ExternalProject_Add_Step(rpmb_libsolv include-shim
 # ---------------------------------------------------------------------------
 ExternalProject_Add(rpmb_libpgpr
 	URL "${RPMB_LIBPGPR_URL}"
+	URL_HASH SHA256=b894a18f7f7b607d4ceb1e2e09b8eb15e06fc4ab4d9087ef85249e8218392055
 	DOWNLOAD_DIR "${RPMB_DEPS_SRC_DIR}"
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 	CONFIGURE_COMMAND ""
@@ -176,6 +178,7 @@ set(RPMB_LIBPGPR_SRC "${SOURCE_DIR}")
 # ---------------------------------------------------------------------------
 ExternalProject_Add(rpmb_librepo
 	URL "${RPMB_LIBREPO_URL}"
+	URL_HASH SHA256=158b78704e09462c58668cd47b2e97678d4e0e1f41b5e6407cdd9d85e54e5619
 	DOWNLOAD_DIR "${RPMB_DEPS_SRC_DIR}"
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 	INSTALL_COMMAND ""
@@ -223,6 +226,7 @@ endif()
 
 ExternalProject_Add(rpmb_rpm
 	URL "${RPMB_RPM_URL}"
+	URL_HASH SHA256=25d367623dc9790b32789d30c02e5e03084cba72614e85147741981164c09164
 	DOWNLOAD_DIR "${RPMB_DEPS_SRC_DIR}"
 	DOWNLOAD_EXTRACT_TIMESTAMP TRUE
 	PATCH_COMMAND sh ${CMAKE_CURRENT_LIST_DIR}/../third_party/patches/patch-rpm.sh <SOURCE_DIR> ${RPMB_LIBPGPR_SRC} "${RPMB_DIGEST_SHIM}" "${RPMB_INCLUDE_SHIM}"
