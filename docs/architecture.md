@@ -22,12 +22,13 @@ define it, and both are critical design choices:
   afterwards, for the optional `--include` packages (Stage 3).
 - It follows **hard dependencies only** (`SOLVER_FLAG_IGNORE_RECOMMENDED`):
   `Recommends` are never installed by default, matching the
-  `install_weak_deps=False` policy of the target transactions. This keeps the
+  default `install_weak_deps=False` policy of the target transactions. This keeps the
   bootstrap minimal, deterministic, and independent of whatever repository
   configuration the target will use later. With `--with-recommends`, the
   weak-dependency closure of the resolved bootstrap packages is added to the
   same offline Stage 2 transaction, still resolved from the same early
-  repositories.
+  repositories; it also enables weak dependencies for the target's Stage 3
+  `--include` transaction.
 
 The output of Stages 0+1+2 is therefore a minimal **seed** that can execute the
 target's own package manager — not a base system. Building a usable final
@@ -144,7 +145,7 @@ only other temporary host input is `resolv.conf`, which is removed afterwards.
 
    Only **hard** dependencies are followed (`SOLVER_FLAG_IGNORE_RECOMMENDED`);
    recommended dependencies are not installed, matching the
-   `install_weak_deps=False` policy of the target transactions. The closure is
+   default `install_weak_deps=False` policy of the target transactions. The closure is
    therefore exactly the capability seeds plus their transitive `Requires`.
 
    A seed entry that is a file path (for example `/usr/bin/rpm`) is resolved
@@ -152,13 +153,11 @@ only other temporary host input is `resolv.conf`, which is removed afterwards.
    learns the provider of a path that some package *depends* on, the seed
    paths are registered as dependencies of a throwaway solvable first, so a
    capability resolves even when no package references that exact path.
-5. When `--with-recommends` is enabled (and the run is not a non-print
-   `--bootstrap-only` run), a second solve installs the exact resolved
-   bootstrap packages by solvable id, with recommends enabled. Everything added
-   relative to the bootstrap list is the weak-dependency set (including the
-   hard closure of the recommended packages). A non-print `--bootstrap-only`
-   run stops before this and has no weak set; `--print-packages` still computes
-   it for display.
+5. When `--with-recommends` is enabled (and the run is not `--bootstrap-only`),
+   a second solve installs the exact resolved bootstrap packages by solvable
+   id, with recommends enabled. Everything added relative to the bootstrap list
+   is the weak-dependency set (including the hard closure of the recommended
+   packages). A `--bootstrap-only` run stops before this and has no weak set.
 6. Each bootstrap package, plus any weak-dependency packages when applicable,
    is downloaded by `librepo` and verified: repository checksum plus, with
    `librpm`, the package digest and OpenPGP signature.
@@ -252,10 +251,11 @@ because the closure is already complete.
 `--include` packages form Stage 3: they are resolved and installed by the
 target's own `dnf` from its repository configuration over verified TLS (the
 target's `ca-certificates` provides the trust store). The release package is
-now registered in the rpmdb, so dnf determines `releasever` itself. All
-authoritative work (rpmdb, scriptlets, triggers, ownership, metadata) remains
-on the target side. `--bootstrap-only` stops before Stage 2, so it does not run
-Stage 2 or Stage 3.
+now registered in the rpmdb, so dnf determines `releasever` itself. Weak
+dependencies of `--include` packages follow `--with-recommends`: enabled with
+it, disabled without it. All authoritative work (rpmdb, scriptlets, triggers,
+ownership, metadata) remains on the target side. `--bootstrap-only` stops
+before Stage 2, so it does not run Stage 2 or Stage 3.
 
 ## Invariants
 
@@ -277,7 +277,8 @@ Stage 2 or Stage 3.
     the repositories explicitly provided with `--early-repo`; the target's own
     configuration is used only for the optional `--include` step (Stage 3).
 12. Hard dependencies only by default; `Recommends` are installed only when
-    `--with-recommends` explicitly enables them in Stage 2.
+    `--with-recommends` explicitly enables them (for the staged bootstrap
+    closure in Stage 2 and for `--include` in Stage 3).
 
 ## No persisted run state
 

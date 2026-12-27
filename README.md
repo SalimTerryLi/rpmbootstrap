@@ -13,7 +13,8 @@ It is **not** a drop-in debootstrap equivalent. `debootstrap` builds a complete
 base system from one mirror using its own package-priority rules; `rpmbootstrap`
 builds only the *bootstrap runtime* required to run the target package manager
 (it follows hard dependencies only by default and uses only the repositories you
-supply; `--with-recommends` optionally adds the weak-dependency closure).
+supply; `--with-recommends` optionally enables weak dependencies for the
+bootstrap closure and `--include` installs).
 Producing a usable base or final system is a separate, target-side step (see
 [Relationship to debootstrap](#relationship-to-debootstrap)).
 
@@ -34,8 +35,8 @@ configurations.
 
 1. **Stage 0** (host): fetch repository metadata, resolve a bootstrap runtime,
    download and verify the RPMs. `--early-repo` and `--early-gpg-key` are used
-   **only** here. With `--with-recommends`, the weak-dependency closure is also
-   resolved, downloaded and verified here.
+   **only** here. With `--with-recommends` (unless `--bootstrap-only`), the
+   weak-dependency closure is also resolved, downloaded and verified here.
 2. **Stage 1** (host): extract the bootstrap payloads into the target root and
    stage the verified RPM files inside it — the bootstrap set, plus the
    weak-dependency set when `--with-recommends` is enabled (staging is skipped by
@@ -49,7 +50,8 @@ configurations.
 4. **Stage 3** (target, optional): the target's own `dnf` installs the extra
    `--include` packages from its repository configuration over verified TLS
    (using the target's own CA bundle). The release package is now registered, so
-   dnf determines `releasever` itself.
+   dnf determines `releasever` itself. Weak dependencies of `--include` packages
+   follow `--with-recommends`: enabled with it, disabled without it.
 
 **Stages 0+1+2 together are the bootstrap.** They run entirely against the
 repositories passed with `--early-repo` (the explicitly provided bootstrap
@@ -103,10 +105,13 @@ $ build/rpmbootstrap \
   (`Recommends`) of the resolved bootstrap packages. The extra closure is
   resolved from the same `--early-repo` repositories, downloaded and verified on
   the host, staged together with the bootstrap RPMs, and installed offline by
-  the target's own `dnf`/`rpm` in the same Stage 2 transaction. It has no
-  execution effect with `--bootstrap-only`, which stops before Stage 2.
+  the target's own `dnf`/`rpm` in the same Stage 2 transaction. It also enables
+  weak dependencies for the target's Stage 3 `--include` transaction; without
+  it, that transaction uses hard dependencies only. It has no execution effect
+  with `--bootstrap-only`, which stops before Stage 2.
 - **`--include PKG`** — extra packages installed by the target's dnf in
-  Stage 3, after the local bootstrap install.
+  Stage 3, after the local bootstrap install (weak dependencies enabled only
+  with `--with-recommends`).
 - **`--file SRC:DEST`** — explicitly copy a host file into the target. This is
   the only way host files enter the root, and only on request (for example a
   repository configuration when `--early-include` is not enough). If `DEST`
@@ -183,7 +188,7 @@ backslash escapes and `#` comments are supported, and profiles may nest. See
 --with-recommends
 --file SRC:DEST
 --bootstrap-only
---print-packages / --print-bootstrap-packages / --print-system-policy / --print-repositories
+--print-bootstrap-packages / --print-repositories
 --verbose / --debug / --version / --help
 ```
 
@@ -197,8 +202,7 @@ numeric state file is written.
 Stage 3. The resulting root is intentionally **not runnable**: it has the
 extracted bootstrap payloads but no authoritative rpmdb, staged RPMs, target
 weak dependencies or `--include` packages. `--with-recommends` does not change
-this mode because no install stage runs. `--print-packages` still shows the
-weak-dependency set when `--with-recommends` is given.
+this mode because no install stage runs.
 
 Cross-architecture targets need no special mode: when `--arch` differs from the
 host, the target's binaries are executed through `binfmt_misc` (for example

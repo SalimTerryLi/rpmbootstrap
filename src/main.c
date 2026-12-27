@@ -17,9 +17,7 @@ enum {
 	OPT_EXCLUDE,
 	OPT_BOOTSTRAP_ONLY,
 	OPT_WITH_RECOMMENDS,
-	OPT_PRINT_PACKAGES,
 	OPT_PRINT_BOOTSTRAP,
-	OPT_PRINT_SYSTEM,
 	OPT_PRINT_REPOS,
 	OPT_VERBOSE,
 	OPT_DEBUG,
@@ -54,10 +52,8 @@ static void usage(FILE *f)
 "  --include PKG              extra package for the final transaction (repeatable)\n"
 "  --exclude PKG              never install PKG (repeatable)\n"
 "  --bootstrap-only           stop after Stage 1 extraction; root is not runnable\n"
-"  --with-recommends          install weak dependencies of the bootstrap set\n"
-"  --print-packages           print bootstrap, weak (if enabled) and extra sets\n"
+"  --with-recommends          include weak dependencies in bootstrap and include installs\n"
 "  --print-bootstrap-packages  print the resolved bootstrap closure\n"
-"  --print-system-policy      print the extra (--include) package set\n"
 "  --print-repositories       print the loaded repositories\n"
 "  --verbose, --debug         enable debug logging\n"
 "  --version                  print the version and exit\n"
@@ -259,9 +255,7 @@ int main(int argc, char **argv)
 		{ "exclude", required_argument, 0, OPT_EXCLUDE },
 		{ "bootstrap-only", no_argument, 0, OPT_BOOTSTRAP_ONLY },
 		{ "with-recommends", no_argument, 0, OPT_WITH_RECOMMENDS },
-		{ "print-packages", no_argument, 0, OPT_PRINT_PACKAGES },
 		{ "print-bootstrap-packages", no_argument, 0, OPT_PRINT_BOOTSTRAP },
-		{ "print-system-policy", no_argument, 0, OPT_PRINT_SYSTEM },
 		{ "print-repositories", no_argument, 0, OPT_PRINT_REPOS },
 		{ "verbose", no_argument, 0, OPT_VERBOSE },
 		{ "debug", no_argument, 0, OPT_DEBUG },
@@ -284,9 +278,7 @@ int main(int argc, char **argv)
 		case OPT_EXCLUDE: split_push(&o.exclude, optarg); break;
 		case OPT_BOOTSTRAP_ONLY: o.bootstrap_only = 1; break;
 		case OPT_WITH_RECOMMENDS: o.with_recommends = 1; break;
-		case OPT_PRINT_PACKAGES: o.print_packages = 1; break;
 		case OPT_PRINT_BOOTSTRAP: o.print_bootstrap = 1; break;
-		case OPT_PRINT_SYSTEM: o.print_system = 1; break;
 		case OPT_PRINT_REPOS: o.print_repos = 1; break;
 		case OPT_VERBOSE: o.verbose = 1; break;
 		case OPT_DEBUG: o.debug = 1; break;
@@ -309,7 +301,7 @@ int main(int argc, char **argv)
 		ret = 2;
 		goto finish;
 	}
-	int print_mode = o.print_packages || o.print_bootstrap || o.print_system || o.print_repos;
+	int print_mode = o.print_bootstrap || o.print_repos;
 	if (!o.root && !print_mode) {
 		fprintf(stderr, "rpmbootstrap: missing ROOTFS argument\n");
 		usage(stderr);

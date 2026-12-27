@@ -257,9 +257,7 @@ struct boot_opts {
 	int with_recommends;
 	int verbose;
 	int debug;
-	int print_packages;
 	int print_bootstrap;
-	int print_system;
 	int print_repos;
 };
 

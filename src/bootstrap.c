@@ -142,23 +142,6 @@ static void print_bootstrap(const struct pkglist *l)
 	}
 }
 
-static void print_system(const struct strvec *extras)
-{
-	printf("# extra packages (--include)\n");
-	for (size_t i = 0; i < extras->n; i++)
-		printf("%s\n", extras->v[i]);
-}
-
-static void print_recommends(const struct pkglist *l)
-{
-	printf("# weak dependencies (--with-recommends)\n");
-	for (size_t i = 0; i < l->n; i++) {
-		char *n = pkg_nevra(&l->v[i]);
-		printf("%s\n", n);
-		free(n);
-	}
-}
-
 /* ------------------------------------------------------------------ */
 /* stage 2                                                            */
 /* ------------------------------------------------------------------ */
@@ -393,7 +376,9 @@ static int run_dnf(const struct boot_opts *o,
 	sv_init(&args);
 	sv_push(&args, dnfpath);
 	sv_push(&args, "-y");
-	sv_push(&args, "--setopt=install_weak_deps=False");
+	sv_push(&args, o->with_recommends
+		? "--setopt=install_weak_deps=True"
+		: "--setopt=install_weak_deps=False");
 	if (gpg_disabled) {
 		sv_push(&args, "--nogpgcheck");
 		sv_push(&args, "--setopt=gpgcheck=False");
@@ -510,8 +495,7 @@ int bootstrap_run(struct boot_opts *o)
 	for (size_t i = 0; i < o->exclude.n; i++)
 		dedupe_push(&excludes, o->exclude.v[i]);
 
-	int want_weak = o->with_recommends &&
-			(!o->bootstrap_only || o->print_packages);
+	int want_weak = o->with_recommends && !o->bootstrap_only;
 	if (solve_bootstrap(metas, nmetas, &seed, arch, &excludes, &bootstrap,
 			    want_weak ? &recommends : NULL, &err) != 0) {
 		LOGE("%s", err ? err : "solver error");
@@ -525,18 +509,14 @@ int bootstrap_run(struct boot_opts *o)
 	for (size_t i = 0; i < o->include.n; i++)
 		dedupe_push(&sysset, o->include.v[i]);
 
-	if (o->print_bootstrap || o->print_packages)
+	if (o->print_bootstrap)
 		print_bootstrap(&bootstrap);
-	if (o->print_packages && want_weak)
-		print_recommends(&recommends);
-	if (o->print_system || o->print_packages)
-		print_system(&sysset);
 	if (o->print_repos) {
 		printf("# repositories for %s (%s)\n", distro, arch);
 		for (size_t i = 0; i < nmetas; i++)
 			printf("%s\t%s\n", metas[i].id, metas[i].baseurl);
 	}
-	if (o->print_bootstrap || o->print_system || o->print_packages || o->print_repos) {
+	if (o->print_bootstrap || o->print_repos) {
 		ret = 0;
 		goto out;
 	}

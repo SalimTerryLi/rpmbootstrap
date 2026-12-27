@@ -44,10 +44,10 @@ $ build/rpmbootstrap --profile profiles/fedora.args --with-recommends /var/tmp/f
 $ chroot /var/tmp/fedora44-weak /usr/bin/dnf5 repoquery --installed --qf '%{name}\n'
 ```
 
-The weak set can be inspected without installing:
+The resolved bootstrap closure can be inspected without installing:
 
 ```console
-$ build/rpmbootstrap --profile profiles/fedora.args --with-recommends --print-packages
+$ build/rpmbootstrap --profile profiles/fedora.args --print-bootstrap-packages
 ```
 
 Stage 1 extraction only (`--bootstrap-only`); the result is intentionally not a
@@ -68,7 +68,7 @@ Neither `--include` nor `--with-recommends` causes installation in this mode.
 Other checks:
 
 ```console
-$ build/rpmbootstrap --profile profiles/fedora.args --print-packages
+$ build/rpmbootstrap --profile profiles/fedora.args --print-bootstrap-packages
 $ build/rpmbootstrap --early-repo "$REPO" --print-repositories
 ```
 
