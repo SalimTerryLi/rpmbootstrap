@@ -26,6 +26,10 @@ It is written in C and built on the official libraries:
 | OpenPGP parsing and signature verification | **libpgpr** (in-tree into `librpmio`) | static (built from source) |
 | Repository/package download and `repomd.xml` | **librepo** | static (built from source) |
 
+Design choice of statically linking those things hopes reduce host-side deps,
+as it is already known to cause trouble, by using host binaries or default
+configurations.
+
 ## Stages
 
 1. **Stage 0** (host): fetch repository metadata, resolve a bootstrap runtime,
