@@ -353,13 +353,14 @@ static int install_staged_rpms(const struct ns_config *cfg, const char *root,
 	char *dnf = target_dnf(root);
 	char *cmd;
 	if (dnf) {
+		const char *gpgopts = gpg_disabled
+			? " --nogpgcheck --setopt=gpgcheck=False"
+			  " --setopt=localpkg_gpgcheck=False"
+			: " --setopt=localpkg_gpgcheck=True";
 		cmd = xasprintf("exec %s --disablerepo='*' -y "
-				"--setopt=install_weak_deps=False%s%s "
+				"--setopt=install_weak_deps=False%s "
 				"install /%s/*.rpm",
-				dnf,
-				gpg_disabled ? " --nogpgcheck" : "",
-				gpg_disabled ? " --setopt=gpgcheck=False" : "",
-				subdir);
+				dnf, gpgopts, subdir);
 		LOGI("bootstrap: locally installing %d staged RPMs with the target dnf (offline)",
 		     n);
 	} else {
