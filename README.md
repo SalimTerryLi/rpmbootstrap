@@ -225,6 +225,62 @@ Cross-architecture targets need no special mode: when `--arch` differs from the
 host, the target's binaries are executed through `binfmt_misc` (for example
 `qemu-user-static`) just like native ones.
 
+## Entering a bootstrapped target
+
+To enter the target with the same mounts and chroot used by Stage 3 (needs
+root):
+
+```bash
+ROOT=/tmp/rpmbootstrap
+
+sudo env ROOT="$ROOT" unshare --mount --propagation private --fork \
+  bash -eux -c '
+mount --make-rprivate /
+
+mkdir -p "$ROOT/proc" "$ROOT/sys" "$ROOT/dev" "$ROOT/dev/pts" "$ROOT/run"
+
+mount -t proc    proc     "$ROOT/proc"    -o nosuid,noexec,nodev
+mount -t sysfs   sysfs    "$ROOT/sys"     -o nosuid,noexec,nodev
+mount -t devtmpfs devtmpfs "$ROOT/dev"    -o mode=0755,nosuid
+mount -t devpts  devpts   "$ROOT/dev/pts" -o nosuid,noexec,gid=5,mode=0620,ptmxmode=0666
+mount -t tmpfs   tmpfs    "$ROOT/run"     -o mode=0755,nosuid,nodev
+
+rm -f "$ROOT/etc/resolv.conf"
+cp /etc/resolv.conf "$ROOT/etc/resolv.conf"
+
+exec chroot "$ROOT" /bin/sh -i
+'
+```
+
+The `bash -c` form keeps stdin attached to your terminal; the final `exec`
+replaces the shell with the target shell. Use the same block with the final
+line replaced by:
+
+```sh
+chroot "$ROOT" /usr/bin/dnf5 -y install <package>
+```
+
+for a non-interactive install (a here-document would also work there). The
+private mount namespace is discarded on exit. The copied `/etc/resolv.conf`
+persists in the rootfs, so remove it if you want to keep the target clean:
+
+```bash
+sudo rm -f /tmp/rpmbootstrap/etc/resolv.conf
+```
+
+In a restricted rootless container where `sysfs`/`devtmpfs` mounts fail, use
+the bind-mount fallback:
+
+```bash
+mount --bind /sys "$ROOT/sys"
+mount -o remount,bind,ro,nosuid,nodev,noexec "$ROOT/sys"
+mount --bind /dev "$ROOT/dev"
+```
+
+Cross-architecture targets (for example riscv64 on x86_64) rely on
+`binfmt_misc`/`qemu-user`; they execute inside the chroot the same way they did
+during the bootstrap.
+
 ## Building
 
 CMake builds the RPM libraries from source and links them statically into the
