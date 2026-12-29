@@ -8,8 +8,7 @@ CMAKE  ?= cmake
 
 # Optional directory with pre-downloaded third-party source archives
 # (libsolv, rpm, libpgpr, librepo).  Pass it as DEPS_SRC=... or export
-# RPMB_DEPS_SRC_DIR; without it a complete ../deps-src next to the build
-# tree is used when present.
+# RPMB_DEPS_SRC_DIR; without it archives are downloaded into <build>/src.
 DEPS_SRC ?= $(RPMB_DEPS_SRC_DIR)
 
 CMAKE_ARGS :=

@@ -7,24 +7,23 @@ profile-specific option handling, no templating and no built-in profiles.
 
 Because of this, a profile can express anything the command line can.
 Arguments are separated by whitespace; single quotes, double quotes,
-backslash escapes and `#` line comments are supported.  Profiles may nest
-(one may contain `--profile`).
+backslash escapes and `#` line comments are supported.  Profiles are not
+expanded recursively and may not contain `--profile`.
 
 The `ROOTFS` positional argument is normally supplied on the command line:
 
 ```console
-$ rpmbootstrap --profile profiles/fedora.args /var/lib/rootfs/fedora44
+$ rpmbootstrap --profile profiles/fedora-44-x86_64.args /var/lib/rootfs/fedora44
 ```
 
 ## Shipped profiles
 
-- `fedora.args` — Fedora 44, x86_64.
-- `openeuler-24.03-LTS-SP4.args` — openEuler 24.03 LTS SP4, x86_64
-  (everything + update repositories on the ISCAS mirror).
-- `openruyi-rva23.args` — openRuyi stable `rva23`, riscv64, from
-  `https://boat.openruyi.cn/stable/rva23/`. Host-side key verification is not
-  enabled because the mirror publishes no standalone key; the target imports
-  keys from `openruyi-repos`.
+The shipped profiles under `profiles/` cover x86_64 targets with `dnf5`, `dnf`
+and `zypper`, and riscv64/RVA23 targets with `dnf5` and `dnf`. See the `*.args`
+files for their
+repository URLs and key settings. Some profiles leave key verification disabled
+because no standalone key is published; keys shipped in installed packages are
+not imported automatically.
 
 These are supplements only and may be edited or copied freely.  They are not
 embedded in the binary.

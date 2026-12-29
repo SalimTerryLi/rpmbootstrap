@@ -1,0 +1,8 @@
+# openEuler 24.03 LTS SP4 RVA23 bootstrap profile (riscv64, dnf).
+
+--early-repo https://mirror.iscas.ac.cn/openeuler/openEuler-24.03-LTS-SP4/everything/riscv64/rva23/riscv64/
+--early-repo https://mirror.iscas.ac.cn/openeuler/openEuler-24.03-LTS-SP4/update/riscv64/rva23/riscv64/
+--package-manager dnf
+--arch riscv64
+--gpg-key https://mirror.iscas.ac.cn/openeuler/openEuler-24.03-LTS-SP4/everything/riscv64/rva23/riscv64/RPM-GPG-KEY-openEuler
+--early-include openEuler-gpg-keys,openEuler-repos,openEuler-release,ca-certificates

@@ -40,6 +40,11 @@ option(RPMB_BUILD_TESTS "Build the unit tests" ON)
 set(RPMB_DEPS_SRC_DIR "" CACHE PATH
 	"Optional directory containing pre-downloaded source archives (offline builds)")
 
+configure_file(
+	"${CMAKE_CURRENT_SOURCE_DIR}/cmake/rb_version.h.in"
+	"${CMAKE_BINARY_DIR}/include/rb/version.h"
+	@ONLY)
+
 find_package(PkgConfig REQUIRED)
 # librepo is built from source (see cmake/ExternalDeps.cmake); these are its
 # external dependencies, which remain dynamic.
@@ -52,13 +57,16 @@ find_package(CURL 7.52.0 REQUIRED)
 set(RPMB_SOURCES
 	src/main.c
 	src/util.c
-	src/config.c
+	src/options.c
+	src/profile.c
+	src/pm.c
+	src/pm_util.c
+	src/key.c
 	src/repodl.c
 	src/solve.c
 	src/rpmops.c
 	src/pkg.c
 	src/ns.c
-	src/manifest.c
 	src/bootstrap.c)
 
 # ---------------------------------------------------------------------------
@@ -93,10 +101,11 @@ target_compile_options(rpmbootstrap PRIVATE -Wall -Wextra -Wshadow -Wpointer-ari
 if(RPMB_CRYPTO STREQUAL "none")
 	target_compile_definitions(rpmbootstrap PRIVATE RPMB_NO_CRYPTO)
 endif()
-target_include_directories(rpmbootstrap PRIVATE include)
+target_include_directories(rpmbootstrap PRIVATE include ${CMAKE_BINARY_DIR}/include)
 target_include_directories(rpmbootstrap SYSTEM PRIVATE
 	${RPMB_INCLUDE_DIRS}
-	${GLIB2_INCLUDE_DIRS})
+	${GLIB2_INCLUDE_DIRS}
+	${LIBXML2_INCLUDE_DIRS})
 
 # The RPM libraries are statically linked as a rescanning group (they reference
 # each other); librepo is static too.  Everything else (glib/gio, libcurl,
@@ -129,11 +138,12 @@ if(RPMB_BUILD_TESTS)
 	add_executable(rpmb_unit
 		tests/unit.c
 		src/util.c
-		src/config.c
-		src/manifest.c
+		src/options.c
+		src/profile.c
+		src/pm_util.c
 		src/pkg.c
 		src/ns.c)
-	target_include_directories(rpmb_unit PRIVATE include)
+	target_include_directories(rpmb_unit PRIVATE include ${CMAKE_BINARY_DIR}/include)
 	target_include_directories(rpmb_unit SYSTEM PRIVATE ${RPMB_INCLUDE_DIRS})
 	target_compile_options(rpmb_unit PRIVATE -Wall -Wextra -Wshadow -Wpointer-arith)
 	target_link_libraries(rpmb_unit PRIVATE ${RPMB_LIBSOLV_LIB})

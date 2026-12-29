@@ -1,0 +1,6 @@
+# openRuyi Creek RVA23 bootstrap profile (riscv64, dnf5); no standalone key.
+
+--arch riscv64
+--early-repo https://boat.openruyi.cn/creek/rva23/
+--package-manager dnf5
+--early-include openruyi-release,openruyi-repos,ca-certificates

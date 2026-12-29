@@ -10,8 +10,7 @@
 #
 # Set RPMBOOTSTRAP_GPG_KEY to an ASCII-armored signing key file to enable host
 # and target Stage 2 GPG verification with that same key; otherwise signature
-# verification is skipped for the bootstrap install while repository package
-# keys are still imported after Stage 2.
+# verification is skipped for the bootstrap install.
 
 set -eu
 
@@ -45,6 +44,7 @@ if [ -n "${RPMBOOTSTRAP_GPG_KEY:-}" ]; then
 		--early-repo "$BASE/releases/$RELEASE/Everything/$ARCH/os" \
 		--early-repo "$BASE/updates/$RELEASE/Everything/$ARCH" \
 		--arch "$ARCH" \
+		--package-manager dnf5 \
 		--gpg-key "$RPMBOOTSTRAP_GPG_KEY" \
 		--early-include fedora-gpg-keys,fedora-repos,fedora-release,ca-certificates \
 		"$ROOTFS"
@@ -53,6 +53,7 @@ else
 		--early-repo "$BASE/releases/$RELEASE/Everything/$ARCH/os" \
 		--early-repo "$BASE/updates/$RELEASE/Everything/$ARCH" \
 		--arch "$ARCH" \
+		--package-manager dnf5 \
 		--early-include fedora-gpg-keys,fedora-repos,fedora-release,ca-certificates \
 		"$ROOTFS"
 fi

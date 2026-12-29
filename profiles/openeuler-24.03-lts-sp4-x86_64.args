@@ -1,0 +1,8 @@
+# openEuler 24.03 LTS SP4 bootstrap profile (x86_64, dnf).
+
+--early-repo https://mirror.iscas.ac.cn/openeuler/openEuler-24.03-LTS-SP4/everything/x86_64/
+--early-repo https://mirror.iscas.ac.cn/openeuler/openEuler-24.03-LTS-SP4/update/x86_64/
+--package-manager dnf
+--arch x86_64
+--gpg-key https://mirror.iscas.ac.cn/openeuler/openEuler-24.03-LTS-SP4/everything/x86_64/RPM-GPG-KEY-openEuler
+--early-include openEuler-gpg-keys,openEuler-repos,openEuler-release,ca-certificates

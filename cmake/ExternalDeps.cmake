@@ -9,7 +9,7 @@
 #   * libpgpr                     (OpenPGP parsing/verification, built in-tree
 #                                 into librpmio as rpm's legacy OpenPGP parser)
 #
-# The RPM series is the latest (6.0.x).  Since librpm 6 reads packages built by
+# The RPM series is the latest 6.x (pinned below).  Since librpm 6 reads packages built by
 # rpm 4 as well, a single build is enough.  The `rpm` binary, tools, rpmbuild,
 # plugins, bindings and rpmdb backends are disabled; a patch script removes the
 # build-only requirements of the components that are not built.
@@ -23,44 +23,13 @@ set(RPMB_LIBREPO_VERSION "1.22.1")
 
 # When RPMB_DEPS_SRC_DIR is explicitly supplied it is an offline source
 # directory: every archive must already exist there and remote fallback is
-# disabled.  Without it, a complete pre-staged "deps-src" next to the source or
-# build tree is used when present; otherwise the archives are downloaded into
-# the build tree and kept there for later builds.
-#
-# The default directory is deliberately not written to the CMake cache: a
-# cached default would look exactly like an explicitly supplied
-# RPMB_DEPS_SRC_DIR on the next configure and would turn "download the missing
-# archives" into a fatal "required source is missing" error.  A cache entry
-# equal to the default path (left behind by older versions) is treated as the
-# default as well, so existing build trees recover automatically.
+# disabled.  Without it, archives are downloaded into and reused from
+# <build>/src.
 set(rpmb_default_deps_dir "${CMAKE_BINARY_DIR}/src")
 set(RPMB_DEPS_SRC_DIR_GIVEN FALSE)
 if(RPMB_DEPS_SRC_DIR AND NOT RPMB_DEPS_SRC_DIR STREQUAL rpmb_default_deps_dir)
 	set(RPMB_DEPS_SRC_DIR_GIVEN TRUE)
-endif()
-if(NOT RPMB_DEPS_SRC_DIR OR RPMB_DEPS_SRC_DIR STREQUAL rpmb_default_deps_dir)
-	set(rpmb_staged_names
-		"libsolv-${RPMB_LIBSOLV_VERSION}.tar.gz"
-		"rpm-${RPMB_RPM_VERSION}.tar.gz"
-		"libpgpr-${RPMB_LIBPGPR_VERSION}.tar.gz"
-		"librepo-${RPMB_LIBREPO_VERSION}.tar.gz")
-	foreach(rpmb_candidate IN ITEMS
-			"${CMAKE_BINARY_DIR}/../deps-src"
-			"${CMAKE_SOURCE_DIR}/deps-src")
-		set(rpmb_candidate_complete TRUE)
-		foreach(rpmb_name IN LISTS rpmb_staged_names)
-			if(NOT EXISTS "${rpmb_candidate}/${rpmb_name}")
-				set(rpmb_candidate_complete FALSE)
-			endif()
-		endforeach()
-		if(rpmb_candidate_complete)
-			set(RPMB_DEPS_SRC_DIR "${rpmb_candidate}")
-			message(STATUS "Using pre-staged source archives from ${rpmb_candidate}")
-			break()
-		endif()
-	endforeach()
-endif()
-if(NOT RPMB_DEPS_SRC_DIR OR RPMB_DEPS_SRC_DIR STREQUAL rpmb_default_deps_dir)
+else()
 	set(RPMB_DEPS_SRC_DIR "${rpmb_default_deps_dir}")
 endif()
 file(MAKE_DIRECTORY "${RPMB_DEPS_SRC_DIR}")

@@ -18,25 +18,23 @@ define it, and both are critical design choices:
 
 - It runs **only** against the repositories passed with `--early-repo` (the
   explicitly provided bootstrap repositories). The target's own repository
-  configuration is never consulted for the bootstrap; it is used only
-  afterwards, for the optional `--include` packages (Stage 3).
+  configuration is never consulted or read by rpmbootstrap.
 - It follows **hard dependencies only** (`SOLVER_FLAG_IGNORE_RECOMMENDED`):
-  `Recommends` are never installed by default, matching the
-  default `install_weak_deps=False` policy of the target transactions. This keeps the
-  bootstrap minimal, deterministic, and independent of whatever repository
-  configuration the target will use later. With `--with-recommends`, the
-  weak-dependency closure of the resolved bootstrap packages is added to the
-  same offline Stage 2 transaction, still resolved from the same early
-  repositories; it also enables weak dependencies for the target's Stage 3
-  `--include` transaction.
+  weak dependencies (`Recommends` and `Supplements`, resolved by libsolv) are
+  never installed by default, matching the default `install_weak_deps=False`
+  policy of the target transactions. This keeps the bootstrap minimal,
+  deterministic, and independent of whatever repository configuration the
+  target will use later. With `--with-recommends`, the weak-dependency closure
+  of the resolved bootstrap packages is added to the same offline Stage 2
+  transaction, still resolved from the same early repositories.
 
 The output of Stages 0+1+2 is therefore a minimal **seed** that can execute the
 target's own package manager — not a base system. Building a usable final
-system is delegated to the target's dnf (Stage 3, `--include`), the optional
-`--with-recommends` closure installed in Stage 2, or later configuration by the
-user. This departs from debootstrap, which builds a complete base system from a
-single mirror using its own priority rules; see the README section
-"Relationship to debootstrap".
+system is delegated to the target's package manager after bootstrap, the
+optional `--with-recommends` closure installed in Stage 2, or later
+configuration by the user. This departs from debootstrap, which builds a
+complete base system from a single mirror using its own priority rules; see the
+README section "Relationship to debootstrap".
 
 ## Build and dependency model
 
@@ -67,11 +65,8 @@ targets: the on-disk package format is version independent and `librpm` is
 backward compatible, and the series that performs the authoritative install is
 the target's own, invoked in Stage 2.
 
-The package generation is detected for reporting only, from the main header
-(`RPMTAG_FILEDIGESTALGO`, `RPMTAG_RPMVERSION`) and, when librpm reports an
-untrusted signature, the OpenPGP version (V3/V4) captured from the librpm log.
-No user-facing format option exists: packages are accepted exactly as `librpm`
-verifies them.
+No user-facing package format option exists: packages are accepted exactly as
+`librpm` verifies them.
 
 `-DRPMB_CRYPTO` chooses the crypto backend of the RPM stack: `openssl`
 (default) or `none`. `none` removes crypto from the RPM stack (rpm's digest
@@ -95,58 +90,71 @@ only the executable and the shipped profiles are installed.
 ## Bootstrap seed and host-file policy
 
 The bootstrap seed is a list of **capabilities**, not package names: the file
-paths `/usr/bin/rpm`, `/usr/bin/dnf5` (or `/usr/bin/dnf`) and `/bin/sh`.
-libsolv resolves each to its providing package through file provides; missing
-capabilities are skipped, so a single seed works across distributions and only
-`Requires` determine the rest of the runtime closure. `--early-include` adds
-further early-stage entries; entries are exact package names (for example
-`fedora-gpg-keys`, `fedora-repos`, `fedora-release`).
+paths `/usr/bin/rpm`, `/bin/sh`, and `/usr/bin/sh`, plus executable path
+candidates for the selected package manager. libsolv resolves each to its
+providing package through file provides; missing capabilities and package-manager
+path candidates are skipped, so a single seed works across distributions and
+only `Requires` determine the rest of the runtime closure. `--early-include`
+adds further early-stage entries; entries are package names or other provide
+capabilities (for example a distribution's `*-gpg-keys`, `*-repos` and
+`*-release` packages), resolved through repository provides like the capability
+seeds, and a missing entry is an error.
+
+`--package-manager NAME` is required and selects a driver from the table in
+`src/pm.c`: currently `dnf5`, `dnf`, and `zypper`. Each driver declares the
+executable basename it actually runs. rpmbootstrap searches the common target
+prefixes `/usr/bin`, `/usr/sbin`, `/bin`, and `/sbin` for that executable,
+adds the candidates to the bootstrap seed so repository file provides pick the
+real location, and after Stage 1 resolves the actual executable path inside the
+target for Stage 2. A driver also supplies the Stage 2 local-install command.
+New package managers are added by implementing a
+`struct pm_driver` and registering it in that table.
 
 **`--early-repo` is a Stage-0 input.** It is used to fetch the bootstrap
 packages and is never written into the target's repository configuration.
+The URL is used as-is.
 **`--gpg-key` is the bootstrap trust key**: it is used for host-side
 verification in Stage 0 and the same key files are imported into the target
 rpmdb before Stage 2 (via a temporary in-target file removed after import). If
 none is supplied, both host-side GPG and target Stage 2 GPG verification are
 disabled (there is no `--no-gpg-check` flag; package checksums and digests are
-still verified). Stage 3 uses the target's own repository configuration and
-keys, which come from packages installed with `--early-include` (the
-distribution's `*-repos`, `*-release`, `*-gpg-keys`) or from files copied with
-`--file SRC:DEST`.
-
-After Stage 2, package-signing keys referenced by enabled target repository
-configurations are imported into the target rpmdb (local `file://` keys
-directly, remote URLs fetched via librepo and imported via a temporary file;
-variables such as `$releasever`, `$basearch`, `$arch` are resolved from target
-`dnf --dump-variables` with target architecture and `/etc/os-release`
-fallbacks). This happens even when `--include` is empty so the target is ready
-for later package operations without importing unused keys from key packages.
-Repository metadata keys for `repo_gpgcheck` remain in DNF's separate
-per-repository keyring and are managed by target DNF on repository access.
+still verified). Target repository configuration comes from packages installed
+with `--early-include` (the distribution's `*-repos`, `*-release`, `*-gpg-keys`)
+or from files copied with `--file SRC:DEST`; it is managed by the target's own
+package manager and never read by rpmbootstrap. GPG keys shipped by installed
+packages (for example `*-gpg-keys` or `*-repos`) and repository
+`gpgkey=` entries are not imported automatically; the target's own
+`rpm`/package-manager tooling must import them before using those repositories.
 
 The target root filesystem must contain **no host-side files**. Nothing from
-the host is copied into it except explicit `--file` entries, the verified
-bootstrap RPMs (staged, installed and then removed), and temporary key files
-for `--gpg-key` (imported and removed immediately): no CA bundle, no persistent
-host key files, no generated repository configuration. Host-side RPM
+the host is copied into it except explicit `--file` entries (preserving the
+source permission bits and timestamps), the verified bootstrap RPMs (staged,
+installed and then removed), and temporary `--gpg-key` files (imported and
+removed immediately): no CA bundle, no persistent host key files, no generated
+repository configuration. Host-side RPM
 configuration is not consulted either: `rpmReadConfigFiles()` is never called,
 so the host's `rpmrc`, macro files and user macros cannot influence package
 parsing, verification or extraction. The target's TLS trust store comes from
-its own `ca-certificates` package, added with `--early-include`, so Stage 3's
-repository access is verified over TLS. Package integrity is additionally
-enforced by GPG: when `--gpg-key` keys are supplied, the host verifies every
-bootstrap and weak-dependency package in Stage 0, the target's own package
-manager verifies the staged files again on the local install with the same
-keys, and Stage 3's dnf verifies `--include` packages against repository keys.
-The only other temporary host input is `resolv.conf`, which is removed
-afterwards.
+its own `ca-certificates` package, added with `--early-include`, for later
+package-manager use. Package integrity is additionally enforced by GPG: when
+`--gpg-key` keys are supplied, the host verifies every bootstrap and
+weak-dependency package in Stage 0, and the target's own package manager
+verifies the staged files again on the local install with the same keys.
+rpmbootstrap does not inject the host's `/etc/resolv.conf`; a target that needs
+DNS resolution later can receive one explicitly with `--file`. Failed runs leave
+their intermediate state in place for inspection.
 
 ## Stages
 
 ### Stage 0 — resolve and download
 
+`--print-bootstrap-packages` prints only the essential hard-dependency bootstrap
+closure; it neither resolves nor prints the optional weak-dependency set even
+when `--with-recommends` is given.
+
 1. Splice any `--profile` argument files into the command line and parse it.
-2. Resolve the architecture.
+2. Use the required `--arch` RPM target architecture name as-is (no aliases or
+   canonicalization).
 3. For each repository, `librepo` downloads `repodata/repomd.xml`, parses it
    (`lr_yum_repomd_parse_file`) and downloads the primary metadata plus the
    filelists metadata when available (filelists are needed to resolve
@@ -159,20 +167,24 @@ afterwards.
    location, checksum and size of every package.
 
    Only **hard** dependencies are followed (`SOLVER_FLAG_IGNORE_RECOMMENDED`);
-   recommended dependencies are not installed, matching the
-   default `install_weak_deps=False` policy of the target transactions. The closure is
-   therefore exactly the capability seeds plus their transitive `Requires`.
+   weak dependencies (`Recommends` and `Supplements`) are not installed,
+   matching the default `install_weak_deps=False` policy of the target
+   transactions. The closure is therefore exactly the capability seeds plus
+   their transitive `Requires`.
 
    A seed entry that is a file path (for example `/usr/bin/rpm`) is resolved
    through the repositories' file lists. Because `pool_addfileprovides()` only
    learns the provider of a path that some package *depends* on, the seed
    paths are registered as dependencies of a throwaway solvable first, so a
    capability resolves even when no package references that exact path.
-5. When `--with-recommends` is enabled (and the run is not `--bootstrap-only`),
-   a second solve installs the exact resolved bootstrap packages by solvable
-   id, with recommends enabled. Everything added relative to the bootstrap list
-   is the weak-dependency set (including the hard closure of the recommended
-   packages). A `--bootstrap-only` run stops before this and has no weak set.
+5. When `--with-recommends` is enabled and the run is neither
+   `--bootstrap-only` nor `--print-bootstrap-packages`, a second solve installs
+   the exact resolved bootstrap packages by solvable id, with libsolv's
+   weak-dependency pass enabled (`Recommends` and `Supplements`). Everything
+   added relative to the bootstrap list is the weak-dependency set (including
+   the hard closure of those packages). `--bootstrap-only` stops before this
+   and `--print-bootstrap-packages` prints only the essential closure; neither
+   has a weak set.
 6. Each bootstrap package, plus any weak-dependency packages when applicable,
    is downloaded by `librepo` and verified: repository checksum plus, with
    `librpm`, the package digest and OpenPGP signature.
@@ -185,7 +197,7 @@ Stage 2 transaction.
 
 ### Stage 1 — extract the bootstrap runtime
 
-Stage 1 requires effective root privileges. Print modes exit before this
+Stage 1 requires effective root privileges. The print mode exits before this
 check.
 
 `src/rpmops.c` opens each RPM with `rpmReadPackageFile` (which verifies
@@ -207,57 +219,63 @@ symlink such as `/lib64 -> usr/lib64` exists before files below it are
 extracted, so those files are written to their real location instead of
 creating a conflicting directory.
 
-A manifest is written to `/var/lib/rpmbootstrap/`, and the verified RPM files
-are copied into the target under `/var/cache/rpmbootstrap/rpms/` so the
-authoritative install needs no repository access. When `--with-recommends` is
-set (and the run is not `--bootstrap-only`), the separately resolved
-weak-dependency RPMs are staged alongside the bootstrap RPMs in the same
-directory without being extracted; Stage 2 installs the complete set in one
-transaction.
+The verified RPM files are copied into the target under
+`/var/cache/rpmbootstrap/rpms/`
+preserving their original repository filenames, so the authoritative install needs no
+repository access. When `--with-recommends` is
+set (and the run is neither `--bootstrap-only` nor
+`--print-bootstrap-packages`), the separately resolved weak-dependency RPMs
+are staged alongside the bootstrap RPMs in the same directory without being
+extracted; Stage 2 installs the complete set in one transaction.
 
-With `--bootstrap-only`, the run stops after Stage 1 extraction and manifest
-generation. No RPMs are staged, no rpmdb is created and no install stage runs;
-the resulting root is intentionally not runnable.
+With `--bootstrap-only`, the run stops after Stage 1 extraction. No RPMs are
+staged, no rpmdb is created and no install stage runs; the resulting root is
+intentionally not runnable.
 
 ### Stage 2 — authoritative local installation
 
 `src/ns.c` forks a child that creates a private mount namespace
 (`unshare(CLONE_NEWNS)`), makes the mount tree private, mounts `/proc`,
-`/sys`, `/dev`, `/dev/pts` and `/run` inside the target, `chroot`s in, and
-executes the command. When namespaces are unavailable (restricted
-containers) it falls back to the host namespace and detaches the mounts
-afterwards.
-
-In a non-initial user namespace (rootless Docker/Podman), the kernel refuses
-new `sysfs` and `devtmpfs` mounts even when `CAP_SYS_ADMIN` is present. In
-that case those two targets are bind-mounted from the host's existing `/sys`
-(read-only) and `/dev` instead; `proc`, `devpts`, `tmpfs` and ordinary bind
-mounts remain available there, so Stage 2 still runs.
+`/sys`, `/dev`, `/dev/pts` and `/run` inside the target, then runs the command
+in a chrooted grandchild. If the mount namespace cannot be created it warns
+that it is falling back to the host mount namespace; target mounts are still
+explicitly detached after the command exits. If the new namespace cannot be
+made private, the command fails. All target mounts are explicitly detached
+after the command exits, including when the command or mount setup fails;
+unmount failures make the command fail rather than relying on kernel namespace
+teardown. In a non-initial user
+namespace where the kernel refuses new `sysfs`/`devtmpfs` mounts, those targets
+are bind-mounted from the host's `/sys` and `/dev`. A mount failure is fatal in
+a private namespace; in the host-namespace fallback it is logged as a warning
+and the command continues without that mount.
 
 Execution is architecture-agnostic: a target of a different ISA is run exactly
 like a native one, relying on `binfmt_misc` (for example `qemu-user-static`) to
-execute the target binaries.
+execute the target binaries. Before the health check, rpmbootstrap runs the
+target's `ldconfig` when present so libraries installed in non-default
+`ld.so.conf.d` paths resolve before the first target command.
 
 The authoritative sequence is:
 
 ```text
 rpmdb --initdb                              # the target's own rpm creates its database
 rpm --import <bootstrap keys>               # --gpg-key keys, if supplied
-dnf --disablerepo=* install <staged rpms>   # Stage 2: bootstrap + optional weak RPMs
-rpm --import <repo config package keys>     # enabled target repos, always ready
-dnf install <--include>                     # Stage 3: extra packages from target repositories
+<pm> install <staged rpms>                  # Stage 2: bootstrap + optional weak RPMs, offline
 ```
 
 Stage 2 installs all the exact RPM files that were resolved, downloaded and
-verified in Stage 0, using the target's own `dnf` with **all repositories
-disabled** (it falls back to `rpm` if the target has no dnf). Because there is
-no repository access, the resolved versions are pinned and no release value is
-needed; because dnf performs the transaction, the bootstrap set is recorded in
-`dnf history` as the first transaction. The staged files are removed once the
-install succeeds, so the user only ever sees the completed root. If no
-`--gpg-key` was supplied, Stage 2 skips target GPG verification; after Stage 2,
-repository package-signing keys referenced by enabled repo configs are imported
-even when `--include` is empty.
+verified in Stage 0, using the selected target package manager with repositories
+disabled (`dnf5`/`dnf`: `--disablerepo='*'`; `zypper`:
+`--reposd-dir /var/cache/rpmbootstrap/repos.d --servicesd-dir
+/var/cache/rpmbootstrap/services.d --no-refresh --no-remote --no-recommends`,
+pointing at nonexistent/empty directories so no target repositories or
+services are loaded while the temporary local-RPM cache still works). Because there is no
+repository access, the resolved versions are pinned and no release value is
+needed; the target package manager performs and records the authoritative
+transaction. The staged files are removed once the install succeeds, so the
+user only ever sees the completed root. If no `--gpg-key` was supplied, Stage 2
+skips target GPG verification. Keys shipped in installed packages or listed in
+target repository configuration are left untouched and not imported.
 
 When `--with-recommends` is enabled, Stage 0 performed the second solve on the
 exact resolved bootstrap packages with `SOLVER_FLAG_IGNORE_RECOMMENDED` cleared.
@@ -267,19 +285,6 @@ downloaded and verified on the host from the same `--early-repo` repositories
 and staged alongside the bootstrap RPMs without being raw-extracted. Stage 2
 installs both sets together in one transaction with weak dependencies disabled,
 because the closure is already complete.
-
-### Stage 3 — optional extra packages
-
-`--include` packages form Stage 3: they are resolved and installed by the
-target's own `dnf` from its repository configuration over verified TLS (the
-target's `ca-certificates` provides the trust store). The release package is
-now registered in the rpmdb, so dnf determines `releasever` itself. Weak
-dependencies of `--include` packages follow `--with-recommends`: enabled with
-it, disabled without it. Stage 3 does not inherit the Stage 2 “no bootstrap
-key” GPG-disabled state; it follows target repository configuration. All
-authoritative work (rpmdb, scriptlets, triggers, ownership, metadata) remains
-on the target side. `--bootstrap-only` stops before Stage 2, so it does not run
-Stage 2 or Stage 3.
 
 ## Invariants
 
@@ -299,23 +304,18 @@ Stage 2 or Stage 3.
     (no re-resolution, no release derivation).
 11. The bootstrap (Stages 0–2), including optional weak dependencies, uses only
     the repositories explicitly provided with `--early-repo`; the target's own
-    configuration is used only for the optional `--include` step (Stage 3).
-12. Hard dependencies only by default; `Recommends` are installed only when
-    `--with-recommends` explicitly enables them (for the staged bootstrap
-    closure in Stage 2 and for `--include` in Stage 3).
+    repository configuration is never read by rpmbootstrap.
+12. Hard dependencies only by default; weak dependencies (`Recommends` and
+    `Supplements`) are installed only when `--with-recommends` explicitly
+    enables them for the staged bootstrap closure in Stage 2.
 
 ## No persisted run state
 
-There is no resume state. A normal invocation runs Stage 0, Stage 1 and Stage 2
-again (plus optional Stage 3); `--bootstrap-only` stops after Stage 1. The
-content-addressed download cache is reused, but no progress marker is written.
-A failed run is restarted by rerunning the command.
-
-## Cleanup
-
-`src/manifest.c` queries every owned filename from the target RPM database in one
-call (`rpm -qa --qf '[%{FILENAMES}\n]'`), removes Stage 1 files that no
-installed package owns, removes the temporary resolver configuration, clears
-package manager caches and removes the bootstrap manifest directory. The staged
-RPMs are removed as soon as the local install succeeds, so the completed root
-contains no intermediate files.
+There is no resume state. A normal invocation runs Stage 0, Stage 1 and Stage 2;
+`--bootstrap-only` stops after Stage 1.
+Repository metadata is always fetched again; the content-addressed package
+cache is reused after checksum verification, and no progress marker is written.
+The target directory must be new or empty; a non-empty target is rejected before
+any target files are written. Staged RPMs are removed only after a successful
+Stage 2 install; failed runs leave the intermediate state in place for
+inspection, and a fresh run uses a new empty target.

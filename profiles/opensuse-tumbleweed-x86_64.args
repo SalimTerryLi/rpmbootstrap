@@ -1,0 +1,8 @@
+# openSUSE Tumbleweed bootstrap profile (x86_64, zypper).
+
+--early-repo https://download.opensuse.org/tumbleweed/repo/oss/
+--early-repo https://download.opensuse.org/update/tumbleweed/
+--package-manager zypper
+--arch x86_64
+--gpg-key https://download.opensuse.org/tumbleweed/repo/oss/repodata/repomd.xml.key
+--early-include openSUSE-release,openSUSE-repos-Tumbleweed,ca-certificates,ca-certificates-mozilla

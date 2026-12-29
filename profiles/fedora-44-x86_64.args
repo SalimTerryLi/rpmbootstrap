@@ -1,0 +1,8 @@
+# Fedora 44 bootstrap profile (x86_64, dnf5).
+
+--early-repo https://dl.fedoraproject.org/pub/fedora/linux/releases/44/Everything/x86_64/os
+--early-repo https://dl.fedoraproject.org/pub/fedora/linux/updates/44/Everything/x86_64
+--package-manager dnf5
+--arch x86_64
+--gpg-key https://src.fedoraproject.org/rpms/fedora-repos/raw/f44/f/RPM-GPG-KEY-fedora-44-primary
+--early-include fedora-gpg-keys,fedora-repos,fedora-release,ca-certificates
