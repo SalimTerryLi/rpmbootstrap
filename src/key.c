@@ -3,6 +3,7 @@
 #include <rb/ns.h>
 #include <rb/util.h>
 
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -145,7 +146,11 @@ static int import_temp(const char *root, const char *host_src,
 	char *tpath = xasprintf("/%s", rel);
 	rc = import_target_path(root, tpath, detail);
 	free(tpath);
-	unlink(dst);
+	if (unlink(dst) != 0) {
+		int e = errno;
+		LOGW("bootstrap: cannot remove temporary key %s: %s",
+		     dst, strerror(e));
+	}
 	free(dst);
 	free(rel);
 	return rc;

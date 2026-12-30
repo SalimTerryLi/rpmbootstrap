@@ -405,7 +405,12 @@ static int copy_file_atomic(const char *dst, int in, const struct stat *st,
 		rc = -1;
 	}
 	if (rc != 0) {
-		unlink(tmp);
+		int unlink_errno = 0;
+		if (unlink(tmp) != 0)
+			unlink_errno = errno;
+		if (unlink_errno)
+			LOGW("cannot remove temporary file %s: %s", tmp,
+			     strerror(unlink_errno));
 		errno = saved_errno ? saved_errno : EIO;
 	}
 	free(tmp);
