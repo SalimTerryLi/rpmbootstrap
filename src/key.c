@@ -137,7 +137,8 @@ static int import_temp(const char *root, const char *host_src,
 	char *dst = NULL;
 	int rc = -1;
 	if (rb_copy_file_into_target(root, rel, host_src, 0600,
-				     0, 0, &dst, detail) != 0) {
+				     0, (uid_t)-1, (gid_t)-1,
+				     &dst, detail) != 0) {
 		free(rel);
 		return -1;
 	}

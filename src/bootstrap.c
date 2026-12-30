@@ -39,9 +39,27 @@ static const char *default_cache_dir(void)
 	return dir;
 }
 
+static int parse_owner_id(const char *s, size_t n, uintmax_t *out)
+{
+	if (n == 0)
+		return -1;
+	uintmax_t v = 0;
+	for (size_t i = 0; i < n; i++) {
+		if (s[i] < '0' || s[i] > '9')
+			return -1;
+		unsigned d = (unsigned)(s[i] - '0');
+		if (v > (UINTMAX_MAX - d) / 10)
+			return -1;
+		v = v * 10 + d;
+	}
+	*out = v;
+	return 0;
+}
+
 /*
- * Copy explicitly requested host files into the target (--file SRC:DEST).
- * This is the only way host files enter the target, and only on request.
+ * Copy explicitly requested host files into the target
+ * (--file SRC:[UID:[GID:]]DEST).  This is the only way host files enter the
+ * target, and only on request.
  */
 static int copy_user_files(const char *root, const struct strvec *files, char **err)
 {
@@ -49,29 +67,74 @@ static int copy_user_files(const char *root, const struct strvec *files, char **
 		const char *spec = files->v[i];
 		const char *colon = strchr(spec, ':');
 		if (!colon || colon == spec || !colon[1]) {
-			rb_error(err, "--file expects SRC:DEST (got \"%s\")", spec);
+			rb_error(err,
+				 "--file expects SRC:[UID:[GID:]]DEST (got \"%s\")",
+				 spec);
 			return -1;
 		}
 		char *src = xstrndup(spec, (size_t)(colon - spec));
-		const char *destrel = colon + 1;
-		char *destrel_full;
-		size_t dl = strlen(destrel);
-		if (dl > 0 && destrel[dl - 1] == '/') {
-			const char *base = strrchr(src, '/');
-			base = base ? base + 1 : src;
-			destrel_full = xasprintf("%s%s", destrel, base);
-		} else {
-			destrel_full = xstrdup(destrel);
+		const char *p = colon + 1;
+		const char *destrel = p;
+		uid_t uid = (uid_t)-1;
+		gid_t gid = (gid_t)-1;
+		if (*p >= '0' && *p <= '9') {
+			const char *q = p;
+			while (*q >= '0' && *q <= '9')
+				q++;
+			if (*q == ':') {
+				uintmax_t v;
+				if (parse_owner_id(p, (size_t)(q - p), &v) != 0 ||
+				    v >= (uintmax_t)((uid_t)-1)) {
+					rb_error(err, "invalid UID in --file \"%s\"",
+						 spec);
+					free(src);
+					return -1;
+				}
+				uid = (uid_t)v;
+				q++;
+				if (*q >= '0' && *q <= '9') {
+					const char *r = q;
+					while (*r >= '0' && *r <= '9')
+						r++;
+					if (*r == ':') {
+						if (parse_owner_id(q, (size_t)(r - q),
+								   &v) != 0 ||
+						    v >= (uintmax_t)((gid_t)-1)) {
+							rb_error(err,
+								 "invalid GID in --file \"%s\"",
+								 spec);
+							free(src);
+							return -1;
+						}
+						gid = (gid_t)v;
+						q = r + 1;
+					}
+				}
+				destrel = q;
+			}
 		}
-		if (rb_copy_file_into_target(root, destrel_full, src, 0644,
-					     1, 1, NULL, err) != 0) {
+		if (!*destrel) {
+			rb_error(err,
+				 "--file expects SRC:[UID:[GID:]]DEST (got \"%s\")",
+				 spec);
 			free(src);
-			free(destrel_full);
+			return -1;
+		}
+		size_t dl = strlen(destrel);
+		if (destrel[dl - 1] == '/') {
+			rb_error(err,
+				 "--file destination must name a file, not a directory: \"%s\"",
+				 destrel);
+			free(src);
+			return -1;
+		}
+		if (rb_copy_file_into_target(root, destrel, src, 0644, 1,
+					     uid, gid, NULL, err) != 0) {
+			free(src);
 			return -1;
 		}
 		LOGI("bootstrap: copied %s -> %s", src, destrel);
 		free(src);
-		free(destrel_full);
 	}
 	return 0;
 }
@@ -160,7 +223,8 @@ static int stage_rpms(const char *root, struct staged_rpms *staged,
 				break;
 			}
 			if (rb_copy_file_into_target(root, rel, src, 0644,
-						     0, 0, NULL, err) != 0) {
+						     0, (uid_t)-1, (gid_t)-1,
+						     NULL, err) != 0) {
 				free(tpath);
 				free(rel);
 				free(name);

@@ -118,9 +118,15 @@ $ sudo build/rpmbootstrap \
   bootstrap packages. It has no effect with `--bootstrap-only`, which stops 
   before Stage 2, or with `--print-bootstrap-packages`, which prints only the
   essential bootstrap closure.
-- **`--file SRC:DEST`** — explicitly copy a host file into the target. If
-  `DEST` ends in `/`, the source basename is kept. The destination keeps the
-  source file's permission bits and timestamps.
+- **`--file SRC:[UID:[GID:]]DEST`** — explicitly copy one regular host file
+  into the target after RPM extraction. `DEST` is an exact target file path
+  confined to the target root; missing parent directories are created and a
+  trailing `/` is rejected. An existing regular target is replaced atomically;
+  an existing directory or other non-regular target is rejected. The source is
+  validated as a regular file before the target is modified. The destination
+  keeps the source file's permission bits and timestamps. If numeric `UID`
+  and optionally `GID` are given, they set the destination owner; an omitted
+  `GID` leaves the group unchanged.
 
 GPG keys supplied by `--gpg-key` will be imported into target rootfs to let its
 package manager verify the authoritive installation. But the keys listed in
@@ -156,8 +162,8 @@ Most files in the completed rootfs come from installed RPM payloads. The
 following files or directories are created or copied during bootstrapping
 outside package payloads:
 
-- **`--file SRC:DEST`** — explicit host files copied in Stage 1. They are not
-  cleaned and persist in the final rootfs.
+- **`--file SRC:[UID:[GID:]]DEST`** — explicit host files copied in Stage 1.
+  They are not cleaned and persist in the final rootfs.
 - **`/var/cache/rpmbootstrap/rpms/*.rpm`** — verified RPMs staged for Stage 2.
   Not created by `--bootstrap-only`; removed immediately after the target local
   install succeeds; left behind if the install or run fails.

@@ -13,7 +13,7 @@ struct boot_opts {
 	struct strvec repos;         /* --early-repo */
 	struct strvec early_include; /* --early-include */
 	struct strvec gpg_keys;      /* --gpg-key */
-	struct strvec files;         /* --file SRC:DEST */
+	struct strvec files;         /* --file SRC:[UID:[GID:]]DEST */
 	int bootstrap_only;
 	int with_recommends;
 	int debug;

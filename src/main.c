@@ -36,7 +36,7 @@ static void usage(FILE *f)
 "  --arch ARCH                exact RPM target architecture (required)\n"
 "  --early-include X          add X to the bootstrap set (repeatable,\n"
 "                             comma-separated)\n"
-"  --file X:Y                 copy host file X into the target at Y (repeatable)\n"
+"  --file X:[UID:[GID:]]Y     copy host file X into the target at Y (repeatable)\n"
 "  --bootstrap-only           stop after Stage 1 extraction; root is not runnable\n"
 "  --with-recommends          include weak dependencies in the bootstrap closure\n"
 "                             (ignored with --bootstrap-only and\n"

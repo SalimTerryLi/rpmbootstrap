@@ -73,12 +73,15 @@ int rb_prepare_target_path(const char *root, const char *rel, char **out,
 int rb_resolve_target_path(const char *root, const char *rel, char **out,
 			   char **err);
 int rb_target_access(const char *root, const char *rel, int mode);
-/* Copy host file src into the target at rel, creating parent directories.
- * replace_symlink unlinks an existing destination symlink first.  When
- * out_path is non-NULL, it receives the resolved destination path. */
+/* Atomically copy the regular host file src into the target at rel, creating
+ * missing parent directories.  An existing regular destination is replaced;
+ * directories and other non-regular targets are rejected.  When preserve_attrs
+ * is set, the source mode bits and timestamps are preserved.  uid/gid of
+ * (uid_t)-1/(gid_t)-1 leave ownership unchanged.  When out_path is non-NULL,
+ * it receives the resolved destination path. */
 int rb_copy_file_into_target(const char *root, const char *rel,
 			     const char *src, mode_t mode,
-			     int preserve_attrs, int replace_symlink,
+			     int preserve_attrs, uid_t uid, gid_t gid,
 			     char **out_path, char **err);
 int write_all(int fd, const void *buf, size_t len);
 char *read_file(const char *path, size_t *lenp);

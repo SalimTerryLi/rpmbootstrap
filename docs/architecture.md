@@ -120,15 +120,16 @@ none is supplied, both host-side GPG and target Stage 2 GPG verification are
 disabled (there is no `--no-gpg-check` flag; package checksums and digests are
 still verified). Target repository configuration comes from packages installed
 with `--early-include` (the distribution's `*-repos`, `*-release`, `*-gpg-keys`)
-or from files copied with `--file SRC:DEST`; it is managed by the target's own
+or from files copied with `--file SRC:[UID:[GID:]]DEST`; it is managed by the target's own
 package manager and never read by rpmbootstrap. GPG keys shipped by installed
 packages (for example `*-gpg-keys` or `*-repos`) and repository
 `gpgkey=` entries are not imported automatically; the target's own
 `rpm`/package-manager tooling must import them before using those repositories.
 
 The target root filesystem must contain **no host-side files**. Nothing from
-the host is copied into it except explicit `--file` entries (preserving the
-source permission bits and timestamps), the verified bootstrap RPMs (staged,
+the host is copied into it except explicit `--file` entries (regular files
+copied atomically, preserving the source permission bits and timestamps, with
+optional numeric owner override), the verified bootstrap RPMs (staged,
 installed and then removed), and temporary `--gpg-key` files (imported and
 removed immediately): no CA bundle, no persistent host key files, no generated
 repository configuration. Host-side RPM

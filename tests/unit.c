@@ -161,7 +161,8 @@ static void test_copy_preserve(void)
 	char *err = NULL;
 	CHECK(mkdir(target, 0755) == 0);
 	CHECK(rb_copy_file_into_target(target, "etc/conf", src, 0644,
-				       1, 1, &copied, &err) == 0);
+				       1, (uid_t)-1, (gid_t)-1,
+				       &copied, &err) == 0);
 	CHECK(copied != NULL);
 	if (copied) {
 		CHECK(stat(copied, &ds) == 0);
@@ -171,7 +172,8 @@ static void test_copy_preserve(void)
 		free(copied);
 	}
 	CHECK(rb_copy_file_into_target(target, "mode-conf", src, 0600,
-				       0, 0, &mode_copied, &err) == 0);
+				       0, (uid_t)-1, (gid_t)-1,
+				       &mode_copied, &err) == 0);
 	CHECK(mode_copied != NULL);
 	if (mode_copied) {
 		CHECK(stat(mode_copied, &ds) == 0);
@@ -188,6 +190,138 @@ static void test_copy_preserve(void)
 
 	unlink(src);
 	free(src);
+	rmdir(dir);
+	free(dir);
+}
+
+static void test_copy_rules(void)
+{
+	char *dir = make_tmpdir("copy-rules");
+	CHECK(dir != NULL);
+	if (!dir)
+		return;
+	char *root = path_join(dir, "root");
+	char *srcdir = path_join(dir, "srcdir");
+	char *fifo = path_join(dir, "fifo");
+	char *src = path_join(dir, "src");
+	char *missing = path_join(dir, "missing");
+	char *etc = path_join(root, "etc");
+	char *dst = path_join(root, "etc/out");
+	char *missing_parent = path_join(root, "new");
+	char *fifo_out = path_join(root, "etc/fifo-out");
+	char *existing_dir = path_join(root, "existing-dir");
+	char *victim = path_join(dir, "victim");
+	char *slink = path_join(root, "slink");
+	char *dfifo = path_join(root, "dfifo");
+	char *err = NULL;
+	struct stat st;
+	char *data;
+
+	CHECK(mkdir(root, 0755) == 0);
+	CHECK(mkdir(srcdir, 0755) == 0);
+	CHECK(mkfifo(fifo, 0644) == 0);
+	CHECK(write_test_file(src, "new", 3) == 0);
+
+	/* Invalid sources must not create target parent directories. */
+	CHECK(rb_copy_file_into_target(root, "new/parent/out", missing, 0644,
+				       1, (uid_t)-1, (gid_t)-1,
+				       NULL, &err) != 0);
+	free(err);
+	err = NULL;
+	CHECK(access(missing_parent, F_OK) != 0);
+
+	CHECK(mkdir(etc, 0755) == 0);
+	CHECK(write_test_file(dst, "keep", 4) == 0);
+	/* A directory source is rejected before truncating the destination. */
+	CHECK(rb_copy_file_into_target(root, "etc/out", srcdir, 0644, 1,
+				       (uid_t)-1, (gid_t)-1, NULL, &err) != 0);
+	free(err);
+	err = NULL;
+	data = read_file(dst, NULL);
+	CHECK(data && strcmp(data, "keep") == 0);
+	free(data);
+
+	/* A FIFO source is rejected without blocking. */
+	CHECK(rb_copy_file_into_target(root, "etc/fifo-out", fifo, 0644, 1,
+				       (uid_t)-1, (gid_t)-1, NULL, &err) != 0);
+	free(err);
+	err = NULL;
+	CHECK(access(fifo_out, F_OK) != 0);
+
+	/* Existing directory, symlink and FIFO targets are rejected. */
+	CHECK(mkdir(existing_dir, 0755) == 0);
+	CHECK(rb_copy_file_into_target(root, "existing-dir", src, 0644, 1,
+				       (uid_t)-1, (gid_t)-1, NULL, &err) != 0);
+	free(err);
+	err = NULL;
+	CHECK(lstat(existing_dir, &st) == 0 && S_ISDIR(st.st_mode));
+
+	CHECK(write_test_file(victim, "orig", 4) == 0);
+	CHECK(symlink(victim, slink) == 0);
+	CHECK(rb_copy_file_into_target(root, "slink", src, 0644, 1,
+				       (uid_t)-1, (gid_t)-1, NULL, &err) != 0);
+	free(err);
+	err = NULL;
+	data = read_file(victim, NULL);
+	CHECK(data && strcmp(data, "orig") == 0);
+	free(data);
+	CHECK(lstat(slink, &st) == 0 && S_ISLNK(st.st_mode));
+
+	CHECK(mkfifo(dfifo, 0644) == 0);
+	CHECK(rb_copy_file_into_target(root, "dfifo", src, 0644, 1,
+				       (uid_t)-1, (gid_t)-1, NULL, &err) != 0);
+	free(err);
+	err = NULL;
+	CHECK(lstat(dfifo, &st) == 0 && S_ISFIFO(st.st_mode));
+
+	/* Existing regular files are replaced atomically with source attrs. */
+	CHECK(chmod(src, 0750) == 0);
+	struct timespec times[2] = { { 111, 123 }, { 222, 456 } };
+	CHECK(utimensat(AT_FDCWD, src, times, 0) == 0);
+	if (geteuid() == 0) {
+		CHECK(rb_copy_file_into_target(root, "etc/out", src, 0644, 1,
+					       1234, 2345, NULL, &err) == 0);
+		CHECK(stat(dst, &st) == 0);
+		CHECK((st.st_mode & 07777) == 0750);
+		CHECK(st.st_uid == 1234 && st.st_gid == 2345);
+	} else {
+		CHECK(rb_copy_file_into_target(root, "etc/out", src, 0644, 1,
+					       (uid_t)-1, (gid_t)-1,
+					       NULL, &err) == 0);
+		CHECK(stat(dst, &st) == 0);
+		CHECK((st.st_mode & 07777) == 0750);
+	}
+	free(err);
+	err = NULL;
+	CHECK(stat(dst, &st) == 0);
+	CHECK(st.st_mtim.tv_sec == 222 && st.st_mtim.tv_nsec == 456);
+	data = read_file(dst, NULL);
+	CHECK(data && strcmp(data, "new") == 0);
+	free(data);
+
+	unlink(dfifo);
+	unlink(slink);
+	unlink(victim);
+	rmdir(existing_dir);
+	unlink(dst);
+	rmdir(etc);
+	unlink(src);
+	unlink(fifo);
+	rmdir(srcdir);
+	rmdir(root);
+	free(dfifo);
+	free(slink);
+	free(victim);
+	free(existing_dir);
+	free(fifo_out);
+	free(missing_parent);
+	free(dst);
+	free(etc);
+	free(missing);
+	free(src);
+	free(fifo);
+	free(srcdir);
+	free(root);
 	rmdir(dir);
 	free(dir);
 }
@@ -479,6 +613,7 @@ int main(void)
 	test_checksum();
 	test_paths();
 	test_copy_preserve();
+	test_copy_rules();
 	test_target_paths();
 	test_target_io();
 	test_pkg();

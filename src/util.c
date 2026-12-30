@@ -339,79 +339,145 @@ char *read_file(const char *path, size_t *lenp)
 	return buf;
 }
 
-static int copy_file_impl(const char *src, const char *dst, mode_t create_mode,
-			  int preserve_attrs)
+static char *dirname_dup(const char *path);
+
+static int copy_file_atomic(const char *dst, int in, const struct stat *st,
+			    mode_t create_mode, int preserve_attrs,
+			    uid_t uid, gid_t gid)
 {
-	int in = open(src, O_RDONLY);
-	if (in < 0)
-		return -1;
-	struct stat st;
-	if (fstat(in, &st) != 0) {
-		close(in);
-		return -1;
-	}
-	int out = open(dst, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW,
-		       create_mode);
+	char *dir = dirname_dup(dst);
+	char *tmp = xasprintf("%s/.rpmbootstrap.tmp-XXXXXX", dir);
+	free(dir);
+	int out = mkostemp(tmp, O_CLOEXEC);
 	if (out < 0) {
-		close(in);
+		int e = errno;
+		free(tmp);
+		errno = e;
 		return -1;
 	}
-	char buf[65536];
 	int rc = 0;
+	int saved_errno = 0;
+	char buf[65536];
 	for (;;) {
 		ssize_t n = read(in, buf, sizeof buf);
 		if (n < 0) {
 			if (errno == EINTR)
 				continue;
+			saved_errno = errno;
 			rc = -1;
 			break;
 		}
 		if (n == 0)
 			break;
 		if (write_all(out, buf, (size_t)n) != 0) {
+			saved_errno = errno;
 			rc = -1;
 			break;
 		}
 	}
-	if (rc == 0 && preserve_attrs) {
-		if (fchmod(out, st.st_mode & 07777) != 0)
+	if (rc == 0 && (uid != (uid_t)-1 || gid != (gid_t)-1)) {
+		if (fchown(out, uid, gid) != 0) {
+			saved_errno = errno;
 			rc = -1;
-		struct timespec times[2] = { st.st_atim, st.st_mtim };
-		if (rc == 0 && futimens(out, times) != 0)
-			rc = -1;
+		}
 	}
-	close(in);
-	if (close(out) != 0)
+	if (rc == 0) {
+		mode_t mode = preserve_attrs ? (st->st_mode & 07777)
+					     : create_mode;
+		if (fchmod(out, mode) != 0) {
+			saved_errno = errno;
+			rc = -1;
+		}
+	}
+	if (rc == 0 && preserve_attrs) {
+		struct timespec times[2] = { st->st_atim, st->st_mtim };
+		if (futimens(out, times) != 0) {
+			saved_errno = errno;
+			rc = -1;
+		}
+	}
+	if (close(out) != 0 && rc == 0) {
+		saved_errno = errno;
 		rc = -1;
+	}
+	if (rc == 0 && rename(tmp, dst) != 0) {
+		saved_errno = errno;
+		rc = -1;
+	}
+	if (rc != 0) {
+		unlink(tmp);
+		errno = saved_errno ? saved_errno : EIO;
+	}
+	free(tmp);
 	return rc;
 }
 
 int rb_copy_file_into_target(const char *root, const char *rel,
 			     const char *src, mode_t mode,
-			     int preserve_attrs, int replace_symlink,
+			     int preserve_attrs, uid_t uid, gid_t gid,
 			     char **out_path, char **err)
 {
 	if (out_path)
 		*out_path = NULL;
-	char *dst = NULL;
-	if (rb_prepare_target_path(root, rel, &dst, err) != 0)
+	int in = open(src, O_RDONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
+	if (in < 0) {
+		int e = errno;
+		rb_error(err, "cannot copy %s to %s: %s", src, rel,
+			 strerror(e));
 		return -1;
-	if (replace_symlink) {
-		struct stat st;
-		if (lstat(dst, &st) == 0 && S_ISLNK(st.st_mode) &&
-		    unlink(dst) != 0) {
-			rb_error(err, "cannot replace symlink %s: %s", rel,
-				 strerror(errno));
+	}
+	struct stat st;
+	if (fstat(in, &st) != 0) {
+		int e = errno;
+		close(in);
+		rb_error(err, "cannot copy %s to %s: %s", src, rel,
+			 strerror(e));
+		return -1;
+	}
+	if (!S_ISREG(st.st_mode)) {
+		close(in);
+		rb_error(err, "cannot copy %s to %s: source is not a regular file",
+			 src, rel);
+		return -1;
+	}
+	char *dst = NULL;
+	if (rb_prepare_target_path(root, rel, &dst, err) != 0) {
+		close(in);
+		return -1;
+	}
+	struct stat dst_st;
+	if (lstat(dst, &dst_st) == 0) {
+		if (S_ISDIR(dst_st.st_mode)) {
+			rb_error(err, "cannot copy %s to %s: destination is a directory",
+				 src, rel);
+			close(in);
 			free(dst);
 			return -1;
 		}
-	}
-	if (copy_file_impl(src, dst, mode, preserve_attrs) != 0) {
+		if (!S_ISREG(dst_st.st_mode)) {
+			rb_error(err, "cannot copy %s to %s: destination is not a regular file",
+				 src, rel);
+			close(in);
+			free(dst);
+			return -1;
+		}
+	} else if (errno != ENOENT) {
+		int e = errno;
 		rb_error(err, "cannot copy %s to %s: %s", src, rel,
-			 strerror(errno));
+			 strerror(e));
+		close(in);
 		free(dst);
 		return -1;
 	}
+	if (copy_file_atomic(dst, in, &st, mode, preserve_attrs, uid, gid) != 0) {
+		int e = errno;
+		rb_error(err, "cannot copy %s to %s: %s", src, rel,
+			 strerror(e));
+		close(in);
+		free(dst);
+		return -1;
+	}
+	close(in);
 	if (out_path)
 		*out_path = dst;
 	else
